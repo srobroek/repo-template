@@ -84,9 +84,13 @@ repositories.
   nightly:
   - `lint`: prek, then `just check`
   - `security`, `supply-chain` and `secrets`
-  - one `test-<language>` job per language
+  - one `test-<language>` job per language, and `docs` with a docs site
 
   The required check is `ci-gate / verdict`.
+- On a pull request, the `changes` job picks the test jobs whose paths
+  changed. A change to `mise.toml`, `mise.lock`, the `justfile` or `ci.yml`
+  picks every job. The merge queue, nightly and manual runs pick every job.
+  `ci-gate` passes a skipped job only when the plan left it out.
 - In an organization repository, one `select-runner` call per job class routes
   jobs to the self-hosted pool. The routing is best-effort:
   - heavy class: `lint` and the Rust tests
@@ -105,6 +109,50 @@ repositories.
 - `release-please.yml` runs as the release App, so the release pull request
   triggers CI. It reads `vars.RELEASE_APP_CLIENT_ID`,
   `secrets.RELEASE_APP_PRIVATE_KEY` and `vars.RELEASE_APP_BOT_LOGIN`.
+
+### Caches
+
+Only trusted runs write caches: the nightly and manual runs on `main`, and
+the merge queue. A pull request restores caches and never saves one. Each
+`actions/cache` key holds these parts:
+
+- the OS and the architecture
+- the toolchain version
+- the lockfile hash
+
+When the exact key misses, a restore key falls back to the newest entry for
+the same toolchain.
+
+| What | On a hosted runner | On a pool runner |
+| --- | --- | --- |
+| mise tools | `jdx/mise-action` cache, keyed on the mise config and the tools the job installs | the same |
+| Shared workflows | `cache: true` on `lint`, `security`, `supply-chain` and `codeql` | the same |
+| Rust | sccache in the GitHub cache (`mozilla-actions/sccache-action`, read-only on pull requests), and `Swatinem/rust-cache` for `target/` and the registry | sccache on the host (`SCCACHE_DIR` from the image), without rust-cache |
+| Python | the uv cache, keyed on `uv.lock`, pruned with `uv cache prune --ci` before a save | the host's uv cache, with `UV_LINK_MODE=copy` |
+| TypeScript | the pnpm store (`pnpm-lock.yaml`) or `~/.bun/install/cache` (`bun.lock`) | the host's store |
+| Go | `GOMODCACHE` and `GOCACHE`, keyed on `go.mod` and `go.sum` | the host's caches |
+| Terraform, OpenTofu | `TF_PLUGIN_CACHE_DIR`, keyed on `.terraform.lock.hcl` | (the tests run hosted) |
+| Docs site | the uv cache for `uvx mkdocs`, keyed on the `justfile` | (hosted) |
+
+The Rust test job sets `CARGO_INCREMENTAL=0`, `CARGO_TERM_COLOR=always` and
+`CARGO_NET_RETRY=10`, and runs the tests with `cargo nextest`. No file sets a
+cargo target directory: each repository builds into its own `target/`.
+
+GitHub keeps 10 GB of cache per repository. Past that limit it evicts the
+entries with the oldest last use. It also deletes any entry unused for 7
+days.
+`gh cache list` shows the entries, and `gh cache delete <key>` removes one.
+
+### Local development
+
+- `mise.toml` installs `sccache` and `cargo-nextest` with Rust, and sets
+  `RUSTC_WRAPPER=sccache`.
+- `.cargo/config.toml` sets `net.retry` and no target directory.
+- `just python-install` runs `uv sync --frozen`. `just check-python` runs
+  `uv lock --check` first. `pyproject.toml` sets `python-downloads = "manual"`,
+  so uv uses the Python that mise installs.
+- `just ts-install` runs `pnpm install --frozen-lockfile --prefer-offline`.
+  `tsconfig.json` writes incremental build info to `node_modules/.cache/tsc/`.
 
 ## Repository settings
 
@@ -160,6 +208,9 @@ checks:
   `ci.yml`, the rendered files, and the parsed manifest values
 - that every TOML and JSON file parses (`tests/manifests.py`)
 - that each selector's `min-idle` equals its routed jobs and fits the pool
+- that every cache write needs a trusted run
+- that no file sets a cargo target directory
+- that the `changes` plan names the same jobs that `ci-gate` checks
 - `just --summary` and `just ci`
 - that the staged-secret hook blocks a staged token
 - the settings script against a stub `gh`: it continues after a refused
@@ -167,3 +218,14 @@ checks:
 
 The answer sets cover each language alone, plus one render with every
 language.
+
+The CI of this repository keeps one cache entry per answer set. The entry
+holds what the rendered repository downloads:
+
+- its mise tools and the Rust toolchain
+- the hook environments
+- the uv, cargo, sccache, Go, pnpm and bun caches
+
+Runs on `main` save the entry, and pull requests restore it. The `generate`
+job renders into a fixed path, so sccache finds the entries of the rendered
+crate.
