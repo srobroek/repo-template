@@ -1,7 +1,7 @@
 {
   "name": "{{ project_name }}",
   "version": "0.1.0",
-  "description": "{{ project_description }}",
+  "description": {{ project_description | tojson }},
   "license": "{{ license }}",
   "private": true,
   "type": "module",

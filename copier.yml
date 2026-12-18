@@ -100,8 +100,14 @@ copyright_holder:
 
 code_owner:
   type: str
-  help: CODEOWNERS entry (a @user or @org/team)
-  default: "@{{ github_owner }}"
+  help: >-
+    CODEOWNERS entry: a @user or an @org/team with write access (an
+    organization itself cannot own code)
+  default: "{{ '@' ~ github_owner if owner_type == 'user' else '@srobroek' }}"
+  validator: >-
+    {% if not (code_owner | regex_search('^@[\\w-]+(/[\\w.-]+)?$')) %}
+    Use @user or @org/team.
+    {% endif %}
 
 docs_site:
   type: bool
@@ -145,19 +151,25 @@ ciwf_version:
   default: v1.0.0
 
 _tasks:
-  - command: >-
-      env LANGUAGES="{{ languages | join(' ') }}"
-      TS_PACKAGE_MANAGER="{{ ts_package_manager }}"
-      BEADS="{{ beads }}" BEADS_PREFIX="{{ beads_prefix }}"
-      SPECKIT="{{ speckit | lower }}"
-      SPECKIT_INTEGRATION="{{ speckit_integration }}"
-      bash "{{ _copier_conf.src_path }}/tasks/post-copy.sh"
+  # A list runs without a shell, so no answer is parsed as shell syntax.
+  - command:
+      - env
+      - "LANGUAGES={{ languages | join(' ') }}"
+      - "TS_PACKAGE_MANAGER={{ ts_package_manager }}"
+      - "BEADS={{ beads }}"
+      - "BEADS_PREFIX={{ beads_prefix }}"
+      - "SPECKIT={{ speckit | lower }}"
+      - "SPECKIT_INTEGRATION={{ speckit_integration }}"
+      - bash
+      - "{{ _copier_conf.src_path }}/tasks/post-copy.sh"
     when: "{{ _copier_operation == 'copy' }}"
 
 _message_after_copy: |
   Next steps in {{ _copier_conf.dst_path }}:
     just setup     # tools and git hooks
+    git add -A     # the hooks check tracked files
     just ci        # hooks, checks and tests
+    git commit -m "chore: start from srobroek/repo-template"
     gh repo create {{ github_owner }}/{{ project_name }} \
       --{{ visibility }} --source . --push
     bash scripts/setup-repo.sh --dry-run   # then without --dry-run

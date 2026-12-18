@@ -1,6 +1,6 @@
 [project]
 name = "{{ project_name }}"
-description = "{{ project_description }}"
+description = {{ project_description | tojson }}
 readme = "README.md"
 license = "{{ license }}"
 requires-python = ">=3.12"
@@ -13,6 +13,10 @@ dev = ["pyright[nodejs]==1.1.414", "pytest==9.2.0"]
 [build-system]
 requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
+
+# The import package can differ from the distribution name.
+[tool.hatch.build.targets.wheel]
+packages = ["src/{{ python_package }}"]
 
 # The version lives in __init__.py, where release-please bumps it. uv.lock
 # records no version for a dynamic one, so a release PR keeps the lock fresh.
