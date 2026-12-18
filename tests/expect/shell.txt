@@ -12,3 +12,5 @@
 ci-select-runner
 file+scripts/greeting.sh
 file+CONTRIBUTING.md
++repos/srobroek/demo-shell/private-vulnerability-reporting
+has:SECURITY.md:GitHub private vulnerability reporting

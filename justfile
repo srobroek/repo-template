@@ -21,7 +21,12 @@ test set:
 test-update:
     bash tests/update.sh
 
-# Every answer set, one after another, then the update test.
+# The questions refuse unsafe answers; names stay valid per language.
+test-validators:
+    bash tests/validators.sh
+
+# Every answer set, one after another, then the other tests.
 test-all:
     for s in {{ sets }}; do bash tests/generate.sh "$s"; done
     bash tests/update.sh
+    bash tests/validators.sh

@@ -103,7 +103,7 @@ done
 log "setup-repo.sh against a stub gh"
 # A refused setting must not stop the run, and a rerun must update the
 # repository's own ruleset instead of adding a second one.
-repo=$(sed -n 's/^REPO="\(.*\)"$/\1/p' scripts/setup-repo.sh)
+repo=$(sed -n "s/^REPO='\\(.*\\)'\$/\\1/p" scripts/setup-repo.sh)
 mkdir -p "$scratch/bin"
 ln -s "$root/tests/gh-stub.sh" "$scratch/bin/gh"
 printf '#!/bin/sh\nexit 1\n' >"$scratch/bin/fnox"

@@ -11,3 +11,5 @@
 -RUNNER_SELECT_APP_KEY
 ci-select-runner
 file+infra/main.tf
+-private-vulnerability-reporting
+has:SECURITY.md:only its collaborators can read its issues

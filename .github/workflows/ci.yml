@@ -65,7 +65,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-      - run: just test-update
+      - run: just test-update test-validators
 
   # The only required check: fails on a draft and unless every job passed.
   ci-gate:
