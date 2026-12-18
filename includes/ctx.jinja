@@ -1,0 +1,57 @@
+{#- Values derived from the answers, shared by every template file:
+    {% import "includes/ctx.jinja" as ctx with context %} -#}
+{%- set rust = 'rust' in languages -%}
+{%- set python = 'python' in languages -%}
+{%- set ts = 'ts' in languages -%}
+{%- set go = 'go' in languages -%}
+{%- set shell = 'shell' in languages -%}
+{%- set terraform = 'terraform' in languages -%}
+{%- set pnpm = ts and ts_package_manager == 'pnpm' -%}
+{%- set bun = ts and ts_package_manager == 'bun' -%}
+{%- set tf = (iac_tool if terraform else '') | replace('opentofu', 'tofu') -%}
+{%- set is_org = owner_type == 'organization' -%}
+{%- set public = visibility == 'public' -%}
+{#- GitHub offers rulesets on public repositories (and on paid plans); a merge
+    queue only on public repositories that an organization owns. -#}
+{%- set rulesets = public -%}
+{%- set merge_queue = public and is_org -%}
+{#- User accounts have no organization secrets or variables, and private
+    repositories on GitHub Free cannot read the organization's. -#}
+{%- set repo_level_secrets = (not is_org) or (not public) -%}
+{%- set copyleft = license in ['MPL-2.0', 'AGPL-3.0-only', 'GPL-3.0-only'] -%}
+{%- set repo = github_owner ~ '/' ~ project_name -%}
+{#- The Go package name: the project name without dashes, never a keyword. -#}
+{%- set go_package = project_name | replace('-', '') -%}
+{%- if go_package in ['break', 'case', 'chan', 'const', 'continue', 'default', 'defer', 'else', 'fallthrough', 'for', 'func', 'go', 'goto', 'if', 'import', 'interface', 'map', 'package', 'range', 'return', 'select', 'struct', 'switch', 'type', 'var'] -%}
+{%- set go_package = go_package ~ 'pkg' -%}
+{%- endif -%}
+{#- The CodeQL languages; the other shared workflows detect languages from
+    the files present. -#}
+{%- set ns = namespace(codeql=['actions'], tests=[]) -%}
+{%- if rust -%}{%- set ns.codeql = ns.codeql + ['rust'] -%}{%- endif -%}
+{%- if python -%}{%- set ns.codeql = ns.codeql + ['python'] -%}{%- endif -%}
+{%- if ts -%}{%- set ns.codeql = ns.codeql + ['javascript-typescript'] -%}{%- endif -%}
+{%- if go -%}{%- set ns.codeql = ns.codeql + ['go'] -%}{%- endif -%}
+{%- for l in ['rust', 'python', 'ts', 'go', 'shell', 'terraform'] if l in languages -%}
+{%- set ns.tests = ns.tests + [l] -%}
+{%- endfor -%}
+{%- set codeql_languages = ns.codeql | tojson -%}
+{%- set test_languages = ns.tests -%}
+{#- release-please: the strategy that owns the lockfile-bearing manifest. -#}
+{%- set release_type = 'rust' if rust else ('node' if ts else ('python' if python else ('go' if go else 'simple'))) -%}
+{#- A string literal that is valid in JSON, TOML and YAML double quotes. -#}
+{%- macro q(value) -%}
+"{{ value | replace('\\', '\\\\') | replace('"', '\\"') }}"
+{%- endmacro -%}
+{%- macro uses(workflow) -%}
+srobroek/ci-workflows/.github/workflows/{{ workflow }}.yml@{{ ciwf_sha }} # {{ ciwf_version }}
+{%- endmacro -%}
+{%- set header = '# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.' -%}
+{#- Cache writes: only trusted runs save (the nightly and manual runs on main,
+    and the merge queue). Pull requests restore only, so an untrusted change
+    never writes a cache entry that a later run restores. -#}
+{%- set save_expr = "github.ref == 'refs/heads/main' || github.event_name == 'merge_group'" -%}
+{#- A GitHub Actions expression: ex("a == b") renders ${{ a == b }}. -#}
+{%- macro ex(e) -%}
+{{ '${{ ' ~ e ~ ' }}' }}
+{%- endmacro -%}

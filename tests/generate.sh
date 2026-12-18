@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# Renders a repository from one answer set and checks it the way its own CI
+# would: `just ci` (every prek hook, `just check`, every test suite), the
+# staged-secret hook, the default ci-workflows pin, the managed-CI header, and
+# the expectations in tests/expect/<set>.txt.
+#
+# Usage: tests/generate.sh <set> [dest]   (set: a name in tests/answers/)
+set -euo pipefail
+
+set_name=${1:?usage: tests/generate.sh <set> [dest]}
+root=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=tests/lib.sh
+source "$root/tests/lib.sh"
+answers="$root/tests/answers/$set_name.yml"
+expect="$root/tests/expect/$set_name.txt"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+dest=${2:-$scratch/$set_name}
+[ -f "$answers" ] || {
+  echo "no answer set $answers" >&2
+  exit 2
+}
+[ -f "$expect" ] || {
+  echo "no expectations $expect" >&2
+  exit 2
+}
+
+header='# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.'
+
+log() { printf '\n### %s: %s\n' "$set_name" "$*"; }
+fail() {
+  printf '::error::%s: %s\n' "$set_name" "$*" >&2
+  exit 1
+}
+
+# A fleet host exports the central Beads server's settings. A test render must
+# never create a database there, so the post-copy task sees none of them.
+copier_clean() (
+  unset BEADS_DIR BEADS_DOLT_SERVER_MODE BEADS_DOLT_SERVER_HOST \
+    BEADS_DOLT_SERVER_PORT BEADS_DOLT_SERVER_USER BEADS_DOLT_SERVER_SOCKET
+  copier "$@"
+)
+
+log "copier copy into $dest"
+copier_clean copy --trust --defaults --vcs-ref HEAD --quiet \
+  --data-file "$answers" "$root" "$dest"
+cd "$dest"
+[ -f .copier-answers.yml ] || fail "no .copier-answers.yml"
+
+log "the ci-workflows pin, its interface and the managed-CI header"
+# The rendered callers pin a real ci-workflows release. Every call must match
+# the interface of the workflow at that commit (inputs, required inputs,
+# secrets and outputs read), pin one commit, and carry its tag as the comment.
+# actionlint, zizmor and pinact check the rest in `just ci` below.
+uvx --quiet --with pyyaml python "$root/tests/callers.py" .github/workflows ||
+  fail "a ci-workflows call does not match the workflow it pins"
+while IFS= read -r f; do
+  [ "$(head -n 1 "$f")" = "$header" ] || fail "$f does not start with the managed-CI header"
+done < <(find .github/workflows -name '*.yml')
+
+log "expectations ($expect)"
+out=$(bash scripts/setup-repo.sh --dry-run)
+printf '%s\n' "$out"
+ci=$(<.github/workflows/ci.yml)
+manifest_args=()
+while IFS= read -r line; do
+  case "$line" in
+    '' | '#'*) ;;
+    has:*)
+      rest=${line#has:}
+      grep -qF -- "${rest#*:}" "${rest%%:*}" || fail "${rest%%:*} lacks: ${rest#*:}"
+      ;;
+    desc:*) manifest_args+=(--desc "${line#desc:}") ;;
+    holder:*) manifest_args+=(--holder "${line#holder:}") ;;
+    ci+*) grep -qF -- "${line#ci+}" <<<"$ci" || fail "ci.yml lacks: ${line#ci+}" ;;
+    ci-*) if grep -qF -- "${line#ci-}" <<<"$ci"; then fail "ci.yml has: ${line#ci-}"; fi ;;
+    file+*) [ -e "${line#file+}" ] || fail "missing file: ${line#file+}" ;;
+    file-*) if [ -e "${line#file-}" ]; then fail "unexpected file: ${line#file-}"; fi ;;
+    +*) grep -qF -- "${line#+}" <<<"$out" || fail "dry run lacks: ${line#+}" ;;
+    -*) if grep -qF -- "${line#-}" <<<"$out"; then fail "dry run has: ${line#-}"; fi ;;
+    *) fail "bad line in $expect: $line" ;;
+  esac
+done <"$expect"
+python3 "$root/tests/manifests.py" "${manifest_args[@]}" || fail "a manifest does not parse or match"
+
+log "pool routing fits the pool"
+# min-idle is the number of jobs routed to the class, and stays within the
+# pool's capacity: 4 light and 2 heavy jobs.
+for class in light:4 heavy:2; do
+  name=${class%%:*} cap=${class#*:}
+  idle=$(sed -n "/^  select-$name:/,/^  [a-z]/s/^ *min-idle: \([0-9]*\).*/\1/p" <<<"$ci")
+  routed=$(grep -cE "^    needs: (select-$name|\[changes, select-$name\])\$" <<<"$ci" || true)
+  [ "${idle:-0}" = "$routed" ] || fail "select-$name min-idle ${idle:-none} but $routed jobs routed"
+  [ "$routed" -le "$cap" ] || fail "$routed $name jobs routed; the pool has $cap"
+done
+
+log "caches: pull requests restore only, and no shared target directory"
+# Every cache write is gated on a trusted run: main or the merge queue.
+trusted="github.ref == 'refs/heads/main'"
+while IFS= read -r f; do
+  if grep -qE 'uses: actions/cache@' "$f"; then fail "$f: actions/cache saves on every event; use cache/restore and cache/save"; fi
+  if grep -E '^ *(cache_save|save-if):' "$f" | grep -vF "$trusted" >/dev/null; then
+    fail "$f: a cache_save or save-if is not gated on a trusted run"
+  fi
+  [ "$(grep -c 'uses: jdx/mise-action@' "$f")" = "$(grep -c '^ *cache_save:' "$f")" ] ||
+    fail "$f: a mise-action step without cache_save"
+  before_save=$(grep -B1 'uses: actions/cache/save@' "$f" || true)
+  if grep -E '^ *- if:' <<<"$before_save" | grep -vF "$trusted" >/dev/null; then
+    fail "$f: an actions/cache/save step is not gated on a trusted run"
+  fi
+  if grep -vE '^ *- if:|uses: actions/cache/save@|^--$|^$' <<<"$before_save" >/dev/null; then
+    fail "$f: an actions/cache/save step without its if"
+  fi
+done < <(find .github/workflows -name '*.yml')
+if grep -rnE 'CARGO_TARGET_DIR|^ *target-dir *=' --exclude-dir=.git .; then
+  fail "a target directory override; each repository keeps its own target/"
+fi
+if [ -f Cargo.toml ]; then
+  grep -qx 'RUSTC_WRAPPER = "sccache"' mise.toml || fail "mise.toml does not route cargo through sccache"
+fi
+
+log "the changes plan covers exactly the jobs ci-gate gates"
+if grep -q '^  changes:' <<<"$ci"; then
+  planned=$(sed -n "s/^ *--argjson \(always\|planned\) '\([^']*\)'.*/\2/p" <<<"$ci" | jq -sc 'add | sort')
+  gated=$(sed -n '/^  ci-gate:/,$s/^    needs: \[\(.*\)\]$/\1/p' <<<"$ci" | tr -d ' ' | tr ',' '\n' |
+    grep -vx changes | jq -Rsc 'split("\n") | map(select(. != "")) | sort')
+  [ "$planned" = "$gated" ] || fail "plan keys $planned differ from the gated jobs $gated"
+fi
+python3 "$root/tests/plan_paths.py" .github/workflows/ci.yml || fail "a planner path filter selects the wrong jobs"
+if grep -q '^sccache = ' mise.toml; then
+  pin=$(sed -n 's/^sccache = "\(.*\)"$/\1/p' mise.toml)
+  grep -qE "^ *version: v$pin( |$)" .github/workflows/ci.yml || fail "ci.yml's sccache-action does not install sccache $pin (mise.toml)"
+fi
+
+log "setup-repo.sh against a stub gh"
+# A refused setting must not stop the run, and a rerun must update the
+# repository's own ruleset instead of adding a second one.
+repo=$(sed -n "s/^REPO='\\(.*\\)'\$/\\1/p" scripts/setup-repo.sh)
+mkdir -p "$scratch/bin"
+ln -s "$root/tests/gh-stub.sh" "$scratch/bin/gh"
+printf '#!/bin/sh\nexit 1\n' >"$scratch/bin/fnox"
+chmod +x "$scratch/bin/fnox"
+for run in first rerun; do
+  : >"$scratch/gh-$run.log"
+  ruleset_id=""
+  if [ "$run" = rerun ]; then ruleset_id=42; fi
+  if ! GH_LOG=$scratch/gh-$run.log GH_RULESET_ID=$ruleset_id PATH="$scratch/bin:$PATH" \
+    bash scripts/setup-repo.sh >"$scratch/setup-$run.out" 2>&1; then
+    cat "$scratch/setup-$run.out"
+    fail "setup-repo.sh failed on the $run run"
+  fi
+done
+grep -qF 'was refused' "$scratch/setup-first.out" || fail "the auto-merge refusal was not reported"
+grep -qx "PUT repos/$repo/actions/permissions" "$scratch/gh-first.log" ||
+  fail "setup-repo.sh stopped after the refused auto-merge setting"
+if grep -qF 'Ruleset: skipped' <<<"$out"; then
+  if grep -q 'rulesets' "$scratch/gh-first.log"; then fail "a ruleset call without rulesets"; fi
+else
+  grep -qx "POST repos/$repo/rulesets" "$scratch/gh-first.log" || fail "the first run created no ruleset"
+  grep -qx "PUT repos/$repo/rulesets/42" "$scratch/gh-rerun.log" || fail "the rerun did not update the ruleset"
+  if grep -qx "POST repos/$repo/rulesets" "$scratch/gh-rerun.log"; then fail "the rerun created a second ruleset"; fi
+fi
+
+git add -A
+log "mise install"
+mise trust -q .
+mise install --quiet
+
+log "just --summary"
+mise exec -- just --summary
+
+log "just ci"
+mise exec -- just ci
+
+log "gitleaks-staged blocks a staged secret"
+# A GitHub token shape with random characters, built at run time so that this
+# file holds no secret-like string.
+token="ghp_$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+printf 'token = "%s"\n' "$token" >leak.txt
+git add leak.txt
+if mise exec -- prek run gitleaks-staged >"$scratch/leak.log" 2>&1; then
+  cat "$scratch/leak.log"
+  fail "gitleaks-staged passed a staged GitHub token"
+fi
+git rm -q --cached leak.txt
+rm leak.txt
+
+log "passed"

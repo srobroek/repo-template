@@ -1,0 +1,16 @@
+# Cargo settings for every checkout of this repository.
+#
+# This file sets no target directory override, and mise.toml and CI must
+# not set one either: each repository builds into its own target/ (Worktrunk
+# shares one per repository across its worktrees). One machine-wide target
+# directory lets concurrent builds of different repositories fight over
+# fingerprints and locks. sccache (RUSTC_WRAPPER in mise.toml) is the cache
+# that is safe to share across repositories.
+#
+# CI sets CARGO_INCREMENTAL=0 and CARGO_TERM_COLOR=always itself. Locally,
+# incremental builds stay on, so sccache caches the dependencies and cargo's
+# incremental cache covers the workspace crates.
+
+[net]
+# Retry a failed download (crates.io, git) instead of failing the build.
+retry = 5

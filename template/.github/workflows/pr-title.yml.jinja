@@ -1,0 +1,24 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# Squash merges take the PR title as the commit subject, and release-please
+# reads those subjects, so the title must be a Conventional Commit.
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+{%- raw %}
+  group: pr-title-${{ github.event.pull_request.number }}
+{%- endraw %}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
+    permissions: {}
+    uses: {{ ctx.uses('pr-title') }}

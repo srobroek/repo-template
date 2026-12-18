@@ -1,0 +1,3 @@
+{% filter replace("<year> <copyright holders>", copyright_holder) -%}
+{% include "licenses/" ~ license ~ ".txt" %}
+{%- endfilter %}

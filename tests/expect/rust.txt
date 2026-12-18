@@ -1,0 +1,35 @@
+# "+text"/"-text": the setup script dry run has/lacks text. "ci+text"/"ci-text":
+# .github/workflows/ci.yml has/lacks text. "file+path"/"file-path": the path
+# exists/does not exist in the rendered repository. "has:path:text": the file
+# at path contains text. "desc:text": every package manifest parses and its
+# description equals text.
++gh api --method POST repos/example-org/demo-rust/rulesets
++"context": "ci-gate / verdict"
++"context": "license/cla"
++"type": "merge_queue"
++"strict_required_status_checks_policy": false
++sha_pinning_required
++fork-pr-contributor-approval
++Secrets and variables: the organization provides them
+-would copy
++cla-assistant.io
++link the CLA before the first pull request
++https://github.com/apps/renovate/installations/new
+-repos/example-org/demo-rust/pages
+ci+select-heavy:
+ci+min-idle: 1 # one per light job: supply-chain
+ci+min-idle: 2 # one per heavy job: lint, test-rust
+ci+merge_group:
+ci-advisory:
+file+Cargo.lock
+file+rustfmt.toml
+file+deny.toml
+file+CONTRIBUTING.md
+file-pyproject.toml
+desc:Rust library
+holder:Sjors Robroek
+# Caching (repo-template caching pass).
+file+.cargo/config.toml
+ci+uses: mozilla-actions/sccache-action@
+ci+install_args: just rust cargo-nextest
+ci+if: ${{ needs.select-heavy.outputs.self-hosted != 'true' }}

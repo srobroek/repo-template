@@ -1,0 +1,30 @@
+# "+text"/"-text": the setup script dry run has/lacks text. "ci+text"/"ci-text":
+# .github/workflows/ci.yml has/lacks text. "file+path"/"file-path": the path
+# exists/does not exist in the rendered repository. "has:path:text": the file
+# at path contains text. "desc:text": every package manifest parses and its
+# description equals text.
++Ruleset: skipped
+-repos/example-org/demo-python/rulesets
++would copy variable RELEASE_APP_CLIENT_ID
++would copy variable RELEASE_APP_BOT_LOGIN
++would copy secret RELEASE_APP_PRIVATE_KEY
++would copy secret RUNNER_SELECT_APP_KEY
+-cla-assistant.io
+-fork-pr-contributor-approval
+ci+select-light:
+ci+min-idle: 2 # one per light job: supply-chain, test-python
+ci+min-idle: 1 # one per heavy job: lint
+has:release-please-config.json:"path": "src/demo_lib/__init__.py"
+ci-merge_group:
+file+uv.lock
+file-CONTRIBUTING.md
+file-Cargo.toml
+file-rustfmt.toml
+file+src/demo_lib/__init__.py
+desc:Python service
+holder:Sjors Robroek
+# Caching (repo-template caching pass).
+file-.cargo/config.toml
+ci+uses: actions/cache/restore@
+ci+key: ${{ steps.uv-dir.outputs.prefix }}-${{ hashFiles('uv.lock') }}
+ci+UV_LINK_MODE: ${{ needs.select-light.outputs.self-hosted == 'true' && 'copy' || 'hardlink' }}

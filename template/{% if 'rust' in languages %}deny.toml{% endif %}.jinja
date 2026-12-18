@@ -1,0 +1,19 @@
+# cargo-deny (the shared supply-chain.yml runs `cargo deny check`). Synced by
+# `copier update` from srobroek/repo-template (cargo-deny has no extends):
+# edit the template, not this file.
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+
+[licenses]
+version = 2
+allow = {{ ([license, "Apache-2.0", "MIT", "MPL-2.0", "Unicode-3.0"] | unique | list) | tojson }}
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

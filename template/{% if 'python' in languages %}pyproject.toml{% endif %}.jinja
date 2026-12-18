@@ -1,0 +1,39 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+[project]
+name = "{{ project_name }}"
+description = {{ ctx.q(project_description) }}
+readme = "README.md"
+license = "{{ license }}"
+requires-python = ">=3.12"
+dynamic = ["version"]
+dependencies = []
+
+[dependency-groups]
+dev = ["pyright[nodejs]==1.1.414", "pytest==9.2.0"]
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+# The import package can differ from the distribution name.
+[tool.hatch.build.targets.wheel]
+packages = ["src/{{ python_package }}"]
+
+# The version lives in __init__.py, where release-please bumps it. uv.lock
+# records no version for a dynamic one, so a release PR keeps the lock fresh.
+[tool.hatch.version]
+path = "src/{{ python_package }}/__init__.py"
+
+# mise installs the pinned Python; uv uses it instead of downloading another.
+[tool.uv]
+python-downloads = "manual"
+
+[tool.ruff]
+extend = ".config/ciwf/ruff.toml"
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

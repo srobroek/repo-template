@@ -1,0 +1,9 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+---
+site_name: {{ project_name }}
+site_description: {{ ctx.q(project_description) }}
+repo_url: https://github.com/{{ github_owner }}/{{ project_name }}
+docs_dir: docs
+site_dir: site
+theme:
+  name: material

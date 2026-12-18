@@ -1,0 +1,11 @@
+---
+config:
+  extends: .config/ciwf/markdownlint.yaml
+ignores:
+  - CHANGELOG.md
+  - "**/node_modules/**"
+  - "**/target/**"
+  - "**/.venv/**"
+  - ".beads/**"
+  - ".specify/**"
+  - ".claude/**"

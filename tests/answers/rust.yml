@@ -1,0 +1,13 @@
+---
+# Rust alone. Public, organization-owned: merge queue, heavy pool class.
+# MPL-2.0 (a library): CLA, which a queued repository does not require.
+project_name: demo-rust
+project_description: Rust library
+github_owner: example-org
+owner_type: organization
+visibility: public
+languages: [rust]
+license: MPL-2.0
+docs_site: false
+beads: embedded
+speckit: false

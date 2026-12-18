@@ -1,0 +1,439 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# Thin caller of srobroek/ci-workflows. It runs on pull requests, nightly,
+# on demand{% if ctx.merge_queue %} and in the merge queue{% endif %}. On a pull request the `changes` planner
+# skips the test jobs that the change cannot affect; every other run tests
+# everything. The shared workflows skip work themselves (supply-chain audits
+# only the ecosystems whose lockfiles, manifests or workflows changed). The
+# required status check is "ci-gate / verdict".
+#
+# Caches: only trusted runs save them (nightly and manual runs on main{% if ctx.merge_queue %}, and
+# the merge queue{% endif %}); pull requests restore only. On a pool runner the host
+# keeps the caches (the image sets SCCACHE_DIR, UV_CACHE_DIR, the pnpm store
+# and the Go caches), so the GitHub cache steps skip there. GitHub keeps
+# 10 GB of cache per repository: it evicts the least recently used entries
+# past that, and any entry unused for 7 days. `gh cache list` shows them, and
+# `gh cache delete` removes a stale one.
+{%- set tools = {
+  'rust': 'just rust cargo-nextest',
+  'python': 'just uv python',
+  'ts': 'just node pnpm' if ctx.pnpm else 'just bun',
+  'go': 'just go golangci-lint',
+  'shell': 'just bats',
+  'terraform': 'just ' ~ iac_tool,
+} %}
+{#- Dependency caches of the test jobs, on hosted runners. `script` prints the
+    cache `path` (one per line) and a key `prefix` (tool, OS, architecture
+    and toolchain version); the key adds the lockfile hash. -#}
+{%- set dep_caches = {
+  'python': {
+    'id': 'uv',
+    'comment': 'uv downloads and builds, keyed on uv.lock.',
+    'script': 'echo "path=$(uv cache dir)"\necho "prefix=uv-$RUNNER_OS-$RUNNER_ARCH-uv$(uv self version --short)-py$(python -c \'import platform; print(platform.python_version())\')"',
+    'files': "'uv.lock'",
+  },
+  'ts': {
+    'id': 'pnpm',
+    'comment': 'The pnpm store, keyed on pnpm-lock.yaml.',
+    'script': 'echo "path=$(pnpm store path --silent)"\necho "prefix=pnpm-$RUNNER_OS-$RUNNER_ARCH-node$(node --version)-pnpm$(pnpm --version)"',
+    'files': "'pnpm-lock.yaml'",
+  } if ctx.pnpm else {
+    'id': 'bun',
+    'comment': 'The bun install cache, keyed on bun.lock.',
+    'script': 'echo "path=$HOME/.bun/install/cache"\necho "prefix=bun-$RUNNER_OS-$RUNNER_ARCH-bun$(bun --version)"',
+    'files': "'bun.lock'",
+  },
+  'go': {
+    'id': 'go',
+    'comment': 'The Go module and build caches, keyed on go.mod and go.sum.',
+    'script': 'echo "path<<EOF"\ngo env GOMODCACHE GOCACHE\necho EOF\necho "prefix=go-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)"',
+    'files': "'go.mod', 'go.sum'",
+  },
+  'terraform': {
+    'id': 'tf',
+    'comment': 'The provider plugin cache (TF_PLUGIN_CACHE_DIR), keyed on the lock files.',
+    'script': 'dir="$RUNNER_TEMP/terraform-plugins"\nmkdir -p "$dir"\necho "TF_PLUGIN_CACHE_DIR=$dir" >>"$GITHUB_ENV"\necho "path=$dir"\necho "prefix=' ~ ctx.tf ~ '-$RUNNER_OS-$RUNNER_ARCH-$(' ~ ctx.tf ~ ' version -json | jq -r .terraform_version)"',
+    'files': "'**/.terraform.lock.hcl'",
+  },
+  'docs': {
+    'id': 'uv',
+    'comment': 'uv downloads for uvx mkdocs, keyed on the justfile (it pins mkdocs-material).',
+    'script': 'echo "path=$(uv cache dir)"\necho "prefix=uv-docs-$RUNNER_OS-$RUNNER_ARCH-uv$(uv self version --short)"',
+    'files': "'justfile'",
+  },
+} %}
+{#- The planner skips a test job only when every changed file is on a list
+    of files that cannot affect that job; any other file (a new config, test
+    data, snapshots) runs every test job. A change to the tool pins, the
+    recipes or this workflow selects every job. tests/plan_paths.py checks
+    these filters against sample paths.
+    - meta: docs, licence and repository metadata, and lint-only configs;
+    - the own sources and manifests of each other language this repository
+      has (shell scripts are on no list: other tests may run them). A file
+      of a language the repository does not have runs every test job.
+    A job's own files (own-<job>) select it wherever they are, under docs/
+    or infra/ too. -#}
+{%- set meta_paths = ['*.md', '.github/**/*.md', 'docs/**', 'mkdocs.yml', 'LICENSE', 'LICENSES/**', 'REUSE.toml', '.copier-answers.yml', '.gitignore', '.editorconfig', '.github/ISSUE_TEMPLATE/**', '.github/CODEOWNERS', '.github/workflows/nightly.yml', '.github/workflows/pr-title.yml', '.github/workflows/release-please.yml', '.github/workflows/docs.yml', '.config/ciwf/**', '.pre-commit-config.yaml', '.markdownlint-cli2.yaml', '.gitleaks.toml', 'renovate.json', 'release-please-config.json', '.release-please-manifest.json'] %}
+{%- set own_paths = {
+  'rust': ['**/*.rs', '**/Cargo.toml', 'Cargo.lock', '.cargo/**', 'rust-toolchain*', 'rustfmt.toml', 'deny.toml'],
+  'python': ['**/*.py', '**/*.pyi', 'pyproject.toml', 'uv.lock'],
+  'ts': ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'bun.lock', 'bunfig.toml', 'tsconfig*.json', 'biome.json'],
+  'go': ['**/*.go', 'go.mod', 'go.sum', '.golangci.yml'],
+  'terraform': ['infra/**', '**/*.tf', '**/*.tofu', '**/*.tfvars', '**/*.tftest.hcl', '**/*.tofutest.hcl', '**/.terraform.lock.hcl'],
+} %}
+
+{#- Pool routing (organization repositories only; a personal account has no
+    pool). The desktop has 6 heavy and 4 light slots shared by every org, and
+    the CI box 2 light slots per org. min-idle is the number of jobs in a
+    class, so at most 4 light and 2 heavy jobs route:
+    - heavy: lint (every hook and type checker), and the Rust tests;
+    - light: the supply-chain audit and the Python, TypeScript and Go tests;
+    - hosted: security and secrets (one binary download each), and the shell
+      and Terraform tests (seconds of work). -#}
+{%- set ns = namespace(light=[], heavy=[], jobs=['lint', 'security', 'supply-chain', 'secrets'], planned=[]) %}
+{%- if ctx.is_org %}
+{%- set ns.heavy = ['lint'] + (['test-rust'] if ctx.rust else []) %}
+{%- set ns.light = ['supply-chain'] %}
+{%- for l in ctx.test_languages if l in ['python', 'ts', 'go'] %}{% set ns.light = ns.light + ['test-' ~ l] %}{% endfor %}
+{%- endif %}
+{%- for l in ctx.test_languages %}{% set ns.planned = ns.planned + ['test-' ~ l] %}{% endfor %}
+{%- if docs_site %}{% set ns.planned = ns.planned + ['docs'] %}{% endif %}
+{%- set always_jobs = ns.jobs %}
+{%- set ns.jobs = ns.jobs + ns.planned %}
+{%- set selectors = (['select-light'] if ns.light else []) + (['select-heavy'] if ns.heavy else []) %}
+{%- macro routed(job) -%}
+{%- if job in ns.light %}{% raw %}${{ fromJSON(needs.select-light.outputs.runs-on || '"ubuntu-latest"') }}{% endraw %}
+{%- elif job in ns.heavy %}{% raw %}${{ fromJSON(needs.select-heavy.outputs.runs-on || '"ubuntu-latest"') }}{% endraw %}
+{%- else %}ubuntu-latest{% endif -%}
+{%- endmacro %}
+{%- macro routed_input(job) -%}
+{%- if job in ns.light %}{% raw %}${{ needs.select-light.outputs.runs-on || '"ubuntu-latest"' }}{% endraw %}
+{%- elif job in ns.heavy %}{% raw %}${{ needs.select-heavy.outputs.runs-on || '"ubuntu-latest"' }}{% endraw %}
+{%- endif -%}
+{%- endmacro %}
+{%- macro needs_for(job) -%}
+{%- if job in ns.light %}select-light{% elif job in ns.heavy %}select-heavy{% endif -%}
+{%- endmacro %}
+{#- The condition "this job runs on a hosted runner", or empty when the job
+    never routes to the pool. -#}
+{%- macro hosted(job) -%}
+{%- if needs_for(job) %}needs.{{ needs_for(job) }}.outputs.self-hosted != 'true'{% endif -%}
+{%- endmacro %}
+{%- macro if_hosted(job) -%}
+{%- if hosted(job) %}
+        if: {{ ctx.ex(hosted(job)) }}
+{%- endif -%}
+{%- endmacro %}
+{%- macro job_needs(job) -%}
+{%- set n = (['changes'] if job in ns.planned else []) + ([needs_for(job)] if needs_for(job) else []) -%}
+{%- if n | length == 1 %}
+    needs: {{ n[0] }}
+{%- elif n %}
+    needs: [{{ n | join(', ') }}]
+{%- endif -%}
+{%- endmacro %}
+{%- macro job_if(job) -%}
+{%- if job in ns.planned -%}
+{{ ctx.ex("!cancelled() && github.event.pull_request.draft != true && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.plan)['" ~ job ~ "']") }}
+{%- else -%}
+{{ ctx.ex('!cancelled() && github.event.pull_request.draft != true') }}
+{%- endif -%}
+{%- endmacro %}
+{#- Restore a dependency cache before the tests; save it after them, on a
+    trusted run when the key missed. -#}
+{%- macro cache_restore(c, job) %}
+      # {{ c.comment }}
+      - id: {{ c.id }}-dir
+{{- if_hosted(job) }}
+        run: |
+          {
+{{ c.script | indent(12, true) }}
+          } >>"$GITHUB_OUTPUT"
+      - id: {{ c.id }}
+{{- if_hosted(job) }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: {{ ctx.ex('steps.' ~ c.id ~ '-dir.outputs.path') }}
+          key: {{ ctx.ex('steps.' ~ c.id ~ '-dir.outputs.prefix') }}-{{ ctx.ex('hashFiles(' ~ c.files ~ ')') }}
+          restore-keys: |
+            {{ ctx.ex('steps.' ~ c.id ~ '-dir.outputs.prefix') }}-
+{%- endmacro %}
+{%- macro cache_save(c, job) %}
+{%- set cond = ((hosted(job) ~ ' && ') if hosted(job) else '') ~ '(' ~ ctx.save_expr ~ ") && steps." ~ c.id ~ ".outputs.cache-hit != 'true'" %}
+      - if: {{ ctx.ex(cond) }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: {{ ctx.ex('steps.' ~ c.id ~ '-dir.outputs.path') }}
+          key: {{ ctx.ex('steps.' ~ c.id ~ '.outputs.cache-primary-key') }}
+{%- endmacro %}
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+{%- if ctx.merge_queue %}
+  merge_group:
+    types: [checks_requested]
+{%- endif %}
+  # Nightly on main: a full run that also refreshes the caches.
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# A new push cancels the pull request's older run; runs on main and in the
+# merge queue are never cancelled.
+concurrency:
+{%- raw %}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+{%- endraw %}
+
+jobs:
+{%- if selectors %}
+  # Best-effort routing: each selector picks the org's self-hosted pool for
+  # its class when enough runners are idle, and otherwise a hosted fallback
+  # (Blacksmith on odd run numbers when vars.BLACKSMITH_ENABLED is 'true').
+  # A failed selector never blocks: its jobs fall back to ubuntu-latest.
+{%- endif %}
+{%- if ns.light %}
+  select-light:
+    if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
+    permissions: {}
+    uses: {{ ctx.uses('select-runner') }}
+    with:
+      class: light
+      min-idle: {{ ns.light | length }} # one per light job: {{ ns.light | join(', ') }}
+      blacksmith: {% raw %}${{ vars.BLACKSMITH_ENABLED || 'false' }}{% endraw %}
+    secrets:
+      app-private-key: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
+{%- endif %}
+{%- if ns.heavy %}
+{%- if ns.light %}
+{% endif %}
+  select-heavy:
+    if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
+    permissions: {}
+    uses: {{ ctx.uses('select-runner') }}
+    with:
+      class: heavy
+      min-idle: {{ ns.heavy | length }} # one per heavy job: {{ ns.heavy | join(', ') }}
+      blacksmith: {% raw %}${{ vars.BLACKSMITH_ENABLED || 'false' }}{% endraw %}
+    secrets:
+      app-private-key: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
+{%- endif %}
+{%- if ns.planned %}
+
+  # The plan: which jobs this run needs. On a pull request a job runs when
+  # its paths changed; the merge queue, nightly and manual runs select every
+  # job. ci-gate accepts a skipped job only when the plan left it out.
+  changes:
+    if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      plan: {% raw %}${{ steps.plan.outputs.plan }}{% endraw %}
+    steps:
+      - id: filter
+        if: {% raw %}${{ github.event_name == 'pull_request' }}{% endraw %}
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          # A file matches a filter when it matches a pattern and no '!' pattern.
+          predicate-quantifier: some-with-excludes
+          filters: |
+            all:
+              - mise.toml
+              - mise.lock
+              - justfile
+              - .github/workflows/ci.yml
+{%- if docs_site %}
+            docs:
+              - 'docs/**'
+              - 'mkdocs.yml'
+{%- endif %}
+{%- set select_paths = dict(own_paths, shell=['**/*.sh', '**/*.bash', '**/*.bats']) %}
+{%- for l in ctx.test_languages %}
+            own-test-{{ l }}:
+{%- for glob in select_paths[l] %}
+              - '{{ glob }}'
+{%- endfor %}
+{%- endfor %}
+{%- for job in ns.planned if job != 'docs' %}
+            {{ job }}:
+              - '**'
+{%- for glob in meta_paths %}
+              - '!{{ glob }}'
+{%- endfor %}
+{%- for other, globs in own_paths.items() if other in ctx.test_languages and 'test-' ~ other != job %}
+{%- for glob in globs %}
+              - '!{{ glob }}'
+{%- endfor %}
+{%- endfor %}
+{%- endfor %}
+      - id: plan
+        env:
+          EVENT: {% raw %}${{ github.event_name }}{% endraw %}
+          CHANGES: {% raw %}${{ steps.filter.outputs.changes || '[]' }}{% endraw %}
+          # The pull request files API lists at most 3000 files; a larger
+          # pull request selects every job.
+          FILES: {% raw %}${{ github.event.pull_request.changed_files || 0 }}{% endraw %}
+        run: |
+          plan=$(jq -nc --arg event "$EVENT" --argjson changes "$CHANGES" \
+            --argjson files "$FILES" \
+            --argjson always '{{ always_jobs | tojson }}' \
+            --argjson planned '{{ ns.planned | tojson }}' '
+            ($event != "pull_request" or $files >= 3000 or ($changes | index("all") != null)) as $all
+            | [($always[] | {key: ., value: true}),
+               ($planned[] | {key: ., value: ($all or (. as $j | $changes | (index($j) != null or index("own-" + $j) != null)))})]
+            | from_entries')
+          echo "plan: $plan"
+          echo "plan=$plan" >>"$GITHUB_OUTPUT"
+{%- endif %}
+
+  # prek on the changed files, then `just check` (project-wide checks).
+  lint:
+{%- if needs_for('lint') %}
+    needs: {{ needs_for('lint') }}
+{%- endif %}
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('lint') }}
+    with:
+      recipe: check
+      cache: true
+{%- if routed_input('lint') %}
+      runs-on: {{ routed_input('lint') }}
+{%- endif %}
+
+  security:
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    permissions:
+      contents: read
+      actions: read
+    uses: {{ ctx.uses('security') }}
+    with:
+      sarif: false
+      cache: true
+
+  supply-chain:
+{%- if needs_for('supply-chain') %}
+    needs: {{ needs_for('supply-chain') }}
+{%- endif %}
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('supply-chain') }}
+    with:
+      sarif: false
+      cache: true
+{%- if routed_input('supply-chain') %}
+      runs-on: {{ routed_input('supply-chain') }}
+{%- endif %}
+
+  secrets:
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('secrets-scan') }}
+    with:
+      sarif: false
+{%- for l in ctx.test_languages %}
+{%- set job = 'test-' ~ l %}
+
+  {{ job }}:
+{{- job_needs(job) }}
+    if: {{ job_if(job) }}
+    runs-on: {{ routed(job) }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+{%- if l == 'rust' %}
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_NET_RETRY: 10
+      CARGO_TERM_COLOR: always
+      RUSTC_WRAPPER: sccache
+      # Hosted runners keep sccache in the GitHub cache, read-only on pull
+      # requests; a pool runner keeps it on the host (SCCACHE_DIR).
+      SCCACHE_GHA_ENABLED: {{ ctx.ex(hosted(job)) if hosted(job) else '"true"' }}
+      SCCACHE_GHA_RW_MODE: {{ ctx.ex("(" ~ ctx.save_expr ~ ") && 'READ_WRITE' || 'READ_ONLY'") }}
+{%- elif l == 'python' and hosted(job) %}
+    env:
+      # The pool's uv cache is on another filesystem than the checkout.
+      UV_LINK_MODE: {{ ctx.ex("needs." ~ needs_for(job) ~ ".outputs.self-hosted == 'true' && 'copy' || 'hardlink'") }}
+{%- endif %}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: {{ tools[l] }}
+          cache_save: {{ ctx.ex(ctx.save_expr) }}
+{%- if l == 'rust' %}
+      # sccache for the compiler, rust-cache for target/ and the registry.
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+{{- if_hosted(job) }}
+        with:
+          version: v0.21.0 # the sccache pin in mise.toml
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+{{- if_hosted(job) }}
+        with:
+          save-if: {{ ctx.ex(ctx.save_expr) }}
+{%- endif %}
+{%- if l in dep_caches %}
+{{- cache_restore(dep_caches[l], job) }}
+{%- endif %}
+      - run: just test-{{ l }}
+{%- if l == 'rust' %}
+      - if: {% raw %}${{ !cancelled() }}{% endraw %}
+        run: sccache --show-stats
+{%- endif %}
+{%- if l in dep_caches %}
+{{- cache_save(dep_caches[l], job) }}
+{%- endif %}
+{%- endfor %}
+{%- if docs_site %}
+
+  docs:
+{{- job_needs('docs') }}
+    if: {{ job_if('docs') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: just uv
+          cache_save: {{ ctx.ex(ctx.save_expr) }}
+{{- cache_restore(dep_caches['docs'], 'docs') }}
+      - run: just docs-build
+{{- cache_save(dep_caches['docs'], 'docs') }}
+{%- endif %}
+
+  # The only required check. It fails on a draft, and unless every job above
+  # succeeded{% if ns.planned %} or was skipped by the plan{% endif %}. It does not need the selectors: routing is
+  # advisory.
+  ci-gate:
+    if: {% raw %}${{ always() }}{% endraw %}
+    needs: [{{ ((['changes'] if ns.planned else []) + ns.jobs) | join(', ') }}]
+    permissions: {}
+    uses: {{ ctx.uses('ci-gate') }}
+    with:
+      needs: {% raw %}${{ toJSON(needs) }}{% endraw %}
+{%- if ns.planned %}
+      plan: {% raw %}${{ needs.changes.outputs.plan }}{% endraw %}
+      planner: changes
+{%- else %}
+      plan-adapter: none
+{%- endif %}

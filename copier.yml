@@ -1,0 +1,205 @@
+---
+# Copier template for new repositories. Run once at setup:
+#   copier copy --trust gh:srobroek/repo-template <dir>
+# Later: copier update --trust (reads .copier-answers.yml).
+_min_copier_version: "9.4"
+_subdirectory: template
+_answers_file: .copier-answers.yml
+_templates_suffix: .jinja
+
+project_name:
+  type: str
+  help: Repository name (lowercase, digits and dashes)
+  validator: >-
+    {% if not (project_name | regex_search('^[a-z][a-z0-9-]*[a-z0-9]$')) %}
+    Use lowercase letters, digits and dashes, starting with a letter.
+    {% endif %}
+
+project_description:
+  type: str
+  help: One-line description
+  default: ""
+  validator: >-
+    {% if project_description | regex_search('[\\x00-\\x1f\\x7f]') %}
+    Use one line of text without tabs or other control characters.
+    {% endif %}
+
+github_owner:
+  type: str
+  help: GitHub owner (user or organization)
+  default: srobroek
+  validator: >-
+    {% if not (github_owner | regex_search('^[A-Za-z0-9-]{1,39}$')) %}
+    Use a GitHub account name: letters, digits and single dashes.
+    {% endif %}
+
+owner_type:
+  type: str
+  help: Is the owner a user account or an organization?
+  choices:
+    user: user
+    organization: organization
+  default: "{{ 'user' if github_owner == 'srobroek' else 'organization' }}"
+
+visibility:
+  type: str
+  help: Repository visibility
+  choices:
+    public: public
+    private: private
+  default: public
+
+languages:
+  type: str
+  help: Languages (select any)
+  multiselect: true
+  choices:
+    Rust: rust
+    Python (uv): python
+    TypeScript: ts
+    Go: go
+    Shell: shell
+    Terraform or OpenTofu: terraform
+  default: []
+
+ts_package_manager:
+  type: str
+  help: TypeScript package manager
+  when: "{{ 'ts' in languages }}"
+  choices:
+    pnpm: pnpm
+    bun: bun
+  default: pnpm
+
+iac_tool:
+  type: str
+  help: Infrastructure-as-code CLI
+  when: "{{ 'terraform' in languages }}"
+  choices:
+    OpenTofu: opentofu
+    Terraform: terraform
+  default: opentofu
+
+python_package:
+  type: str
+  help: Python import package name
+  when: "{{ 'python' in languages }}"
+  default: "{{ project_name | replace('-', '_') }}"
+  validator: >-
+    {% if not (python_package | regex_search('^[a-z][a-z0-9_]*$')) %}
+    Use lowercase letters, digits and underscores, starting with a letter.
+    {% elif python_package in ['and', 'as', 'assert', 'async', 'await', 'break',
+    'class', 'continue', 'def', 'del', 'elif', 'else', 'except', 'finally',
+    'for', 'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'nonlocal',
+    'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield'] %}
+    {{ python_package }} is a Python keyword.
+    {% endif %}
+
+license:
+  type: str
+  help: SPDX licence id (the new-project skill picks it with license-picker)
+  choices:
+    - Apache-2.0
+    - MIT
+    - MPL-2.0
+    - AGPL-3.0-only
+    - GPL-3.0-only
+  default: Apache-2.0
+
+copyright_holder:
+  type: str
+  help: Copyright holder
+  default: Sjors Robroek
+  validator: >-
+    {% if copyright_holder | regex_search('[\\x00-\\x1f\\x7f]') %}
+    Use one line of text without tabs or other control characters.
+    {% endif %}
+
+code_owner:
+  type: str
+  help: >-
+    CODEOWNERS entry: a @user or an @org/team with write access (an
+    organization itself cannot own code)
+  default: "{{ '@' ~ github_owner if owner_type == 'user' else '@srobroek' }}"
+  validator: >-
+    {% if not (code_owner | regex_search('^@[\\w-]+(/[\\w.-]+)?$')) %}
+    Use @user or @org/team.
+    {% endif %}
+
+security_contact:
+  type: str
+  help: >-
+    Private security contact (an email address), listed in SECURITY.md next to
+    GitHub's private vulnerability reporting; empty for none
+  default: ""
+  validator: >-
+    {% if security_contact and not
+    (security_contact | regex_search('^[^@\\s]+@[^@\\s]+$')) %}
+    Use an email address, or leave it empty.
+    {% endif %}
+
+docs_site:
+  type: bool
+  help: Publish a docs site on GitHub Pages?
+  default: false
+
+beads:
+  type: str
+  help: Beads ledger
+  choices:
+    embedded (local Dolt): embedded
+    central (the fleet Dolt server): central
+  default: embedded
+
+beads_prefix:
+  type: str
+  help: Beads issue prefix
+  default: "{{ project_name }}"
+
+speckit:
+  type: bool
+  help: Initialise SpecKit?
+  default: false
+
+speckit_integration:
+  type: str
+  help: SpecKit agent integration (specify init --integration)
+  when: "{{ speckit }}"
+  default: claude
+
+# Not asked: the srobroek/ci-workflows commit every caller pins (the commit of
+# the tag below). A new template release updates it, and `copier update`
+# carries it into existing repositories.
+ciwf_sha:
+  type: str
+  when: false
+  default: da8762df9fef955cf0d428a2b6baae1a492c88e5
+
+ciwf_version:
+  type: str
+  when: false
+  default: v1.0.0
+
+_tasks:
+  # A list runs without a shell, so no answer is parsed as shell syntax.
+  - command:
+      - env
+      - "LANGUAGES={{ languages | join(' ') }}"
+      - "TS_PACKAGE_MANAGER={{ ts_package_manager }}"
+      - "BEADS={{ beads }}"
+      - "BEADS_PREFIX={{ beads_prefix }}"
+      - "SPECKIT={{ speckit | lower }}"
+      - "SPECKIT_INTEGRATION={{ speckit_integration }}"
+      - bash
+      - "{{ _copier_conf.src_path }}/tasks/post-copy.sh"
+    when: "{{ _copier_operation == 'copy' }}"
+
+_message_after_copy: |
+  Next steps in {{ _copier_conf.dst_path }}:
+    just setup     # tools and git hooks
+    git add -A     # the hooks check tracked files
+    just ci        # hooks, checks and tests
+    git commit -m "chore: start from srobroek/repo-template"
+    gh repo create {{ github_owner }}/{{ project_name }} \
+      --{{ visibility }} --source . --push
+    bash scripts/setup-repo.sh --dry-run   # then without --dry-run

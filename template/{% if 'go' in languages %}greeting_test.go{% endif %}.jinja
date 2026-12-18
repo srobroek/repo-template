@@ -1,0 +1,10 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+package {{ ctx.go_package }}
+
+import "testing"
+
+func TestGreetingGreetsByName(t *testing.T) {
+	if got, want := Greeting("world"), "Hello, world!"; got != want {
+		t.Fatalf("Greeting(%q) = %q, want %q", "world", got, want)
+	}
+}

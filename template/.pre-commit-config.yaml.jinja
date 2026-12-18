@@ -1,0 +1,120 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+---
+# prek hooks (https://prek.j178.dev). Only hooks that take a file list live
+# here; project-wide checks (compilers, type checkers) are `just check`.
+# Remote hooks ship prebuilt tools (Python wheels or npm packages), pinned by
+# tag; Renovate's pre-commit manager bumps them. The local hooks run a
+# toolchain or binary that mise.toml pins: formatters that belong to a
+# language toolchain, and tools whose remote hook compiles from source.
+# Tool settings extend the bases in .config/ciwf/ that `copier update` syncs.
+exclude: ^(\.beads|\.specify|\.claude|LICENSES)/|^LICENSE$
+repos:
+  - repo: builtin
+    hooks:
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+  - repo: https://github.com/crate-ci/typos
+    rev: v1.53.0
+    hooks:
+      - id: typos
+        args: [--force-exclude]
+  - repo: https://github.com/DavidAnson/markdownlint-cli2
+    rev: v0.25.0
+    hooks:
+      - id: markdownlint-cli2
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.12.0.1
+    hooks:
+      - id: shellcheck
+  - repo: https://github.com/scop/pre-commit-shfmt
+    rev: v3.15.0-1
+    hooks:
+      - id: shfmt
+        args: [-d]
+  - repo: https://github.com/Mateusz-Grzelinski/actionlint-py
+    rev: v1.7.12.25
+    hooks:
+      - id: actionlint
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.33.1
+    hooks:
+      - id: zizmor
+        args: [--offline]
+  - repo: https://github.com/fsfe/reuse-tool
+    rev: v6.3.0
+    hooks:
+      - id: reuse-lint-file
+{%- if ctx.python %}
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        types_or: [python, pyi]
+      - id: ruff-format
+        args: [--check]
+        types_or: [python, pyi]
+{%- endif %}
+{%- if ctx.ts %}
+  - repo: https://github.com/biomejs/pre-commit
+    rev: v2.6.11
+    hooks:
+      - id: biome-ci
+        types_or: [ts, tsx, javascript, jsx, json]
+{%- endif %}
+  - repo: local
+    hooks:
+      # Local: the taplo wheel has no build for every platform (linux-arm64).
+      - id: taplo
+        name: taplo fmt --check
+        entry: taplo fmt --check
+        language: system
+        types: [toml]
+      - id: lychee-offline
+        name: lychee --offline (internal links)
+        entry: lychee --offline --no-progress
+        language: system
+        types: [markdown]
+      - id: pinact
+        name: pinact (full SHA pins, offline)
+        entry: pinact run --check
+        language: system
+        files: ^\.github/(workflows|actions)/
+      # Before a commit only; CI scans the commit range with secrets-scan.yml.
+      # Local, because the remote gitleaks hook compiles Go, and the shared
+      # lint.yml runs every pre-commit-stage hook.
+      - id: gitleaks-staged
+        name: gitleaks (staged diff)
+        entry: gitleaks git --staged --redact --no-banner
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+{%- if ctx.rust %}
+      - id: cargo-fmt
+        name: cargo fmt --check
+        entry: cargo fmt --all -- --check
+        language: system
+        types: [rust]
+        pass_filenames: false
+{%- endif %}
+{%- if ctx.go %}
+      # gofmt -l prints unformatted files and exits 0, so fail on any output.
+      - id: gofmt
+        name: gofmt -l
+        entry: >-
+          bash -c 'set -euo pipefail; out=$(gofmt -l "$@");
+          if [ -n "$out" ]; then printf "%s\n" "$out"; exit 1; fi' --
+        language: system
+        types: [go]
+{%- endif %}
+{%- if ctx.terraform %}
+      - id: {{ ctx.tf }}-fmt
+        name: {{ ctx.tf }} fmt -check
+        entry: {{ ctx.tf }} fmt -check -diff
+        language: system
+        files: \.(tf|tofu|tftest\.hcl)$
+{%- endif %}

@@ -1,0 +1,36 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# On every push to main, release-please opens or updates the release PR;
+# merging that PR tags vX.Y.Z and publishes the GitHub release. It runs as the
+# release App (vars.RELEASE_APP_CLIENT_ID, secrets.RELEASE_APP_PRIVATE_KEY,
+# vars.RELEASE_APP_BOT_LOGIN), so the release PR triggers CI. Without the App
+# variables it falls back to github.token, and CI does not run on that PR.
+{%- if ctx.repo_level_secrets %}
+# This repository needs repo-level copies of the variables and the secret
+# (scripts/setup-repo.sh copies them).
+{%- endif %}
+name: release-please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: {{ ctx.uses('release-please') }}
+    with:
+      app-client-id: {% raw %}${{ vars.RELEASE_APP_CLIENT_ID }}{% endraw %}
+      bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
+    secrets:
+      app-private-key: {% raw %}${{ secrets.RELEASE_APP_PRIVATE_KEY }}{% endraw %}

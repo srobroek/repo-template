@@ -1,0 +1,9 @@
+variable "name" {
+  description = "Who to greet."
+  type        = string
+}
+
+output "greeting" {
+  description = "The greeting for var.name."
+  value       = "Hello, ${var.name}!"
+}

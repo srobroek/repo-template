@@ -1,0 +1,12 @@
+---
+# Shell alone. Public, user-owned, MPL-2.0: the ruleset requires the CLA.
+project_name: demo-shell
+project_description: Shell scripts
+github_owner: srobroek
+owner_type: user
+visibility: public
+languages: [shell]
+license: MPL-2.0
+docs_site: false
+beads: embedded
+speckit: false

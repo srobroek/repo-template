@@ -1,0 +1,20 @@
+---
+# Every language (TypeScript with bun, OpenTofu). Public, organization-owned:
+# merge queue, both pool classes. AGPL-3.0-only, docs site, SpecKit. The
+# description has quotes, a backslash and an emoji; the copyright holder has
+# quotes.
+project_name: demo-all
+project_description: 'Every language 🚀, a "quoted" word and a back\slash'
+copyright_holder: 'Sjors "SR" Robroek'
+github_owner: example-org
+owner_type: organization
+visibility: public
+languages: [rust, python, ts, go, shell, terraform]
+ts_package_manager: bun
+iac_tool: opentofu
+python_package: demo_all
+license: AGPL-3.0-only
+docs_site: true
+beads: embedded
+speckit: true
+speckit_integration: claude

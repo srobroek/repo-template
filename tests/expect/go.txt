@@ -1,0 +1,18 @@
+# "+text"/"-text": the setup script dry run has/lacks text. "ci+text"/"ci-text":
+# .github/workflows/ci.yml has/lacks text. "file+path"/"file-path": the path
+# exists/does not exist in the rendered repository. "has:path:text": the file
+# at path contains text. "desc:text": every package manifest parses and its
+# description equals text.
++"type": "merge_queue"
++repos/example-org/demo-go/pages
+-cla-assistant.io
++Secrets and variables: the organization provides them
+ci+select-light:
+ci+min-idle: 2 # one per light job: supply-chain, test-go
+ci+min-idle: 1 # one per heavy job: lint
+ci+  docs:
+file+go.mod
+file+mkdocs.yml
+file+.github/workflows/docs.yml
+# Caching (repo-template caching pass).
+ci+go env GOMODCACHE GOCACHE

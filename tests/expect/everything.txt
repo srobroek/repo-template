@@ -1,0 +1,23 @@
+# "+text"/"-text": the setup script dry run has/lacks text. "ci+text"/"ci-text":
+# .github/workflows/ci.yml has/lacks text. "file+path"/"file-path": the path
+# exists/does not exist in the rendered repository. "has:path:text": the file
+# at path contains text. "desc:text": every package manifest parses and its
+# description equals text.
++"type": "merge_queue"
++"context": "license/cla"
++repos/example-org/demo-all/pages
+ci+select-light:
+ci+select-heavy:
+ci+min-idle: 2 # one per heavy job: lint, test-rust
+ci+min-idle: 4 # one per light job: supply-chain, test-python, test-ts, test-go
+ci-advisory:
+file+bun.lock
+file+Cargo.lock
+file+uv.lock
+file+.github/workflows/docs.yml
+desc:Every language 🚀, a "quoted" word and a back\slash
+holder:Sjors "SR" Robroek
+# Caching (repo-template caching pass).
+ci+prefix=uv-docs-
+ci+$HOME/.bun/install/cache
+has:.github/workflows/docs.yml:retention-days: 1

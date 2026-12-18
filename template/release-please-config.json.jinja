@@ -1,0 +1,22 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{%- set ns = namespace(extra=[]) -%}
+{%- if ctx.ts and ctx.release_type != 'node' -%}
+{%- set ns.extra = ns.extra + [{'type': 'json', 'path': 'package.json', 'jsonpath': '$.version'}] -%}
+{%- endif -%}
+{#- The python strategy finds __init__.py by the package name only. -#}
+{%- if ctx.python and (ctx.release_type != 'python' or python_package != project_name | replace('-', '_')) -%}
+{%- set ns.extra = ns.extra + [{'type': 'generic', 'path': 'src/' ~ python_package ~ '/__init__.py'}] -%}
+{%- endif -%}
+{%- set package = {
+  'release-type': ctx.release_type,
+  'package-name': project_name,
+  'changelog-path': 'CHANGELOG.md',
+  'bump-minor-pre-major': true,
+  'include-component-in-tag': false,
+} -%}
+{%- if ns.extra -%}{%- set _ = package.update({'extra-files': ns.extra}) -%}{%- endif -%}
+{{ {
+  '$schema': 'https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json',
+  'include-v-in-tag': true,
+  'packages': {'.': package},
+} | tojson(indent=2) }}

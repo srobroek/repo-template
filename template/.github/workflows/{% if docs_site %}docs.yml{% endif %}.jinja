@@ -1,0 +1,65 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# Builds the docs site from main and deploys it to GitHub Pages. ci.yml builds
+# it on pull requests.
+name: docs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# One deploy at a time, never cancelled half way.
+concurrency:
+  group: docs
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: just uv
+          cache_save: {{ ctx.ex(ctx.save_expr) }}
+      # uv downloads for uvx mkdocs, keyed on the justfile (it pins
+      # mkdocs-material). Only a run on main saves.
+      - id: uv-dir
+        run: |
+          {
+            echo "path=$(uv cache dir)"
+            echo "prefix=uv-docs-$RUNNER_OS-$RUNNER_ARCH-uv$(uv self version --short)"
+          } >>"$GITHUB_OUTPUT"
+      - id: uv
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: {% raw %}${{ steps.uv-dir.outputs.path }}{% endraw %}
+          key: {% raw %}${{ steps.uv-dir.outputs.prefix }}-${{ hashFiles('justfile') }}{% endraw %}
+          restore-keys: |
+            {% raw %}${{ steps.uv-dir.outputs.prefix }}-{% endraw %}
+      - run: just docs-build
+      - if: {{ ctx.ex("github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true'") }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: {% raw %}${{ steps.uv-dir.outputs.path }}{% endraw %}
+          key: {% raw %}${{ steps.uv.outputs.cache-primary-key }}{% endraw %}
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+          retention-days: 1
+
+  deploy:
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    uses: {{ ctx.uses('pages-deploy') }}
