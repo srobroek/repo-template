@@ -45,7 +45,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          cache_save: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') }}
       # The hook environments, keyed on the hook pins.
       - id: prek
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -55,7 +55,7 @@ jobs:
           restore-keys: |
             prek-${{ runner.os }}-${{ runner.arch }}-
       - run: just lint
-      - if: ${{ github.ref == 'refs/heads/main' && steps.prek.outputs.cache-hit != 'true' }}
+      - if: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.prek.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/prek
@@ -80,7 +80,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          cache_save: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') }}
       # What the rendered repository downloads: its mise tools (Rust through
       # rustup), the hook environments, and the uv, cargo, sccache, Go, pnpm
       # and bun caches. The key holds the tool and hook pins, then the whole
@@ -109,9 +109,9 @@ jobs:
       # A fixed path, so sccache's entries for the rendered crate hit on the
       # next run.
       - run: just test ${{ matrix.set }} "$RUNNER_TEMP/gen/${{ matrix.set }}"
-      - if: ${{ github.ref == 'refs/heads/main' && steps.gen.outputs.cache-hit != 'true' }}
+      - if: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.gen.outputs.cache-hit != 'true' }}
         run: uv cache prune --ci
-      - if: ${{ github.ref == 'refs/heads/main' && steps.gen.outputs.cache-hit != 'true' }}
+      - if: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.gen.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -142,7 +142,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          cache_save: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') }}
       # uv downloads for copier (pinned in tests/lib.sh).
       - id: uv
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -152,9 +152,9 @@ jobs:
           restore-keys: |
             uv-copier-${{ runner.os }}-${{ runner.arch }}-
       - run: just test-update test-validators
-      - if: ${{ github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true' }}
+      - if: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.uv.outputs.cache-hit != 'true' }}
         run: uv cache prune --ci
-      - if: ${{ github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true' }}
+      - if: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') && steps.uv.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/uv
