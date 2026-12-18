@@ -5,6 +5,14 @@
 # The rendered callers pin srobroek/ci-workflows at SHA_PENDING_V1 until v1 is
 # tagged; the tests check them with a stand-in SHA. The required status check
 # is "ci-gate". srobroek is a personal account: no pool routing (hosted only).
+#
+# Caches: runs on main (push, the weekly run, a manual run) save them; pull
+# requests only restore, so a change under review never writes an entry that
+# main restores. Each answer set has its own cache of the rendered
+# repository's tools and downloads (about 0.2 to 1 GB each, 7 sets). GitHub
+# keeps 10 GB per repository: it evicts the least recently used entries past
+# that, and any entry unused for 7 days. `gh cache list` shows the entries,
+# and `gh cache delete` removes a stale one.
 name: ci
 
 on:
@@ -19,6 +27,7 @@ on:
 
 permissions: {}
 
+# A new push cancels the pull request's older run; runs on main finish.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -35,7 +44,22 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      # The hook environments, keyed on the hook pins.
+      - id: prek
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/prek
+          key: prek-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml', 'mise.toml') }}
+          restore-keys: |
+            prek-${{ runner.os }}-${{ runner.arch }}-
       - run: just lint
+      - if: ${{ github.ref == 'refs/heads/main' && steps.prek.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/prek
+          key: ${{ steps.prek.outputs.cache-primary-key }}
 
   generate:
     if: ${{ github.event.pull_request.draft != true }}
@@ -52,7 +76,56 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-      - run: just test ${{ matrix.set }}
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      # What the rendered repository downloads: its mise tools (Rust through
+      # rustup), the hook environments, and the uv, cargo, sccache, Go, pnpm
+      # and bun caches. The key holds the tool and hook pins, then the whole
+      # template; a template change restores the entry of the same pins.
+      - id: gen
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/mise/installs
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+            ~/.cache/prek
+            ~/.cache/uv
+            ~/.cache/sccache
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/.local/share/pnpm/store
+            ~/.bun/install/cache
+          key: gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ hashFiles('template/**', format('tests/answers/{0}.yml', matrix.set)) }}
+          restore-keys: |
+            gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-
+            gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-
+      # A fixed path, so sccache's entries for the rendered crate hit on the
+      # next run.
+      - run: just test ${{ matrix.set }} "$RUNNER_TEMP/gen/${{ matrix.set }}"
+      - if: ${{ github.ref == 'refs/heads/main' && steps.gen.outputs.cache-hit != 'true' }}
+        run: uv cache prune --ci
+      - if: ${{ github.ref == 'refs/heads/main' && steps.gen.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/mise/installs
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+            ~/.cache/prek
+            ~/.cache/uv
+            ~/.cache/sccache
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/.local/share/pnpm/store
+            ~/.bun/install/cache
+          key: ${{ steps.gen.outputs.cache-primary-key }}
 
   update:
     if: ${{ github.event.pull_request.draft != true }}
@@ -65,7 +138,24 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      # uv downloads for copier (pinned in tests/lib.sh).
+      - id: uv
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-copier-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/lib.sh') }}
+          restore-keys: |
+            uv-copier-${{ runner.os }}-${{ runner.arch }}-
       - run: just test-update test-validators
+      - if: ${{ github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true' }}
+        run: uv cache prune --ci
+      - if: ${{ github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: ${{ steps.uv.outputs.cache-primary-key }}
 
   # The only required check: fails on a draft and unless every job passed.
   ci-gate:

@@ -13,9 +13,10 @@ default:
 lint:
     prek run --all-files --show-diff-on-failure
 
-# Render one answer set (tests/answers/<set>.yml) and run its `just ci`.
-test set:
-    bash tests/generate.sh {{ set }}
+# Render one answer set (tests/answers/<set>.yml) and run its `just ci`. dest
+# (optional, must not exist) keeps the rendered repository at that path.
+test set dest="":
+    bash tests/generate.sh {{ set }} {{ quote(dest) }}
 
 # `copier update` keeps repository settings and refreshes the shared bases.
 test-update:

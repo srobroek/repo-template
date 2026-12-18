@@ -95,10 +95,43 @@ log "pool routing fits the pool"
 for class in light:4 heavy:2; do
   name=${class%%:*} cap=${class#*:}
   idle=$(sed -n "/^  select-$name:/,/^  [a-z]/s/^ *min-idle: \([0-9]*\).*/\1/p" <<<"$ci")
-  routed=$(grep -c "^    needs: select-$name\$" <<<"$ci" || true)
+  routed=$(grep -cE "^    needs: (select-$name|\[changes, select-$name\])\$" <<<"$ci" || true)
   [ "${idle:-0}" = "$routed" ] || fail "select-$name min-idle ${idle:-none} but $routed jobs routed"
   [ "$routed" -le "$cap" ] || fail "$routed $name jobs routed; the pool has $cap"
 done
+
+log "caches: pull requests restore only, and no shared target directory"
+# Every cache write is gated on a trusted run: main or the merge queue.
+trusted="github.ref == 'refs/heads/main'"
+while IFS= read -r f; do
+  if grep -qE 'uses: actions/cache@' "$f"; then fail "$f: actions/cache saves on every event; use cache/restore and cache/save"; fi
+  if grep -E '^ *(cache_save|save-if):' "$f" | grep -vF "$trusted" >/dev/null; then
+    fail "$f: a cache_save or save-if is not gated on a trusted run"
+  fi
+  [ "$(grep -c 'uses: jdx/mise-action@' "$f")" = "$(grep -c '^ *cache_save:' "$f")" ] ||
+    fail "$f: a mise-action step without cache_save"
+  before_save=$(grep -B1 'uses: actions/cache/save@' "$f" || true)
+  if grep -E '^ *- if:' <<<"$before_save" | grep -vF "$trusted" >/dev/null; then
+    fail "$f: an actions/cache/save step is not gated on a trusted run"
+  fi
+  if grep -vE '^ *- if:|uses: actions/cache/save@|^--$|^$' <<<"$before_save" >/dev/null; then
+    fail "$f: an actions/cache/save step without its if"
+  fi
+done < <(find .github/workflows -name '*.yml')
+if grep -rnE 'CARGO_TARGET_DIR|^ *target-dir *=' --exclude-dir=.git .; then
+  fail "a target directory override; each repository keeps its own target/"
+fi
+if [ -f Cargo.toml ]; then
+  grep -qx 'RUSTC_WRAPPER = "sccache"' mise.toml || fail "mise.toml does not route cargo through sccache"
+fi
+
+log "the changes plan covers exactly the jobs ci-gate gates"
+if grep -q '^  changes:' <<<"$ci"; then
+  planned=$(sed -n "s/^ *--argjson \(always\|planned\) '\([^']*\)'.*/\2/p" <<<"$ci" | jq -sc 'add | sort')
+  gated=$(sed -n '/^  ci-gate:/,$s/^    needs: \[\(.*\)\]$/\1/p' <<<"$ci" | tr -d ' ' | tr ',' '\n' |
+    grep -vx changes | jq -Rsc 'split("\n") | map(select(. != "")) | sort')
+  [ "$planned" = "$gated" ] || fail "plan keys $planned differ from the gated jobs $gated"
+fi
 
 log "setup-repo.sh against a stub gh"
 # A refused setting must not stop the run, and a rerun must update the
