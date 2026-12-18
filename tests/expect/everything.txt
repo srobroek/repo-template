@@ -17,3 +17,7 @@ file+uv.lock
 file+.github/workflows/docs.yml
 desc:Every language 🚀, a "quoted" word and a back\slash
 holder:Sjors "SR" Robroek
+# Caching (repo-template caching pass).
+ci+prefix=uv-docs-
+ci+$HOME/.bun/install/cache
+has:.github/workflows/docs.yml:retention-days: 1

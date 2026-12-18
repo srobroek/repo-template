@@ -23,3 +23,7 @@ file-rustfmt.toml
 file+src/demo_lib/__init__.py
 desc:Python service
 holder:Sjors Robroek
+# Caching (repo-template caching pass).
+file-.cargo/config.toml
+ci+run: uv cache prune --ci
+ci+UV_LINK_MODE: ${{ needs.select-light.outputs.self-hosted == 'true' && 'copy' || 'hardlink' }}

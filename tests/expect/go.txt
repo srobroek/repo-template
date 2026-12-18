@@ -14,3 +14,5 @@ ci+  docs:
 file+go.mod
 file+mkdocs.yml
 file+.github/workflows/docs.yml
+# Caching (repo-template caching pass).
+ci+go env GOMODCACHE GOCACHE

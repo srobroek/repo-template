@@ -17,3 +17,7 @@ file+biome.json
 file-bun.lock
 desc:TypeScript tool
 holder:Sjors Robroek
+# Caching (repo-template caching pass).
+ci+pnpm store path --silent
+ci-self-hosted
+ci-UV_LINK_MODE

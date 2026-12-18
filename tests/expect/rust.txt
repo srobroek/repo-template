@@ -28,3 +28,8 @@ file+CONTRIBUTING.md
 file-pyproject.toml
 desc:Rust library
 holder:Sjors Robroek
+# Caching (repo-template caching pass).
+file+.cargo/config.toml
+ci+uses: mozilla-actions/sccache-action@
+ci+install_args: just rust cargo-nextest
+ci+if: ${{ needs.select-heavy.outputs.self-hosted != 'true' }}

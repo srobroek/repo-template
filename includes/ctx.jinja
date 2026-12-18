@@ -47,3 +47,11 @@
 srobroek/ci-workflows/.github/workflows/{{ workflow }}.yml@{{ ciwf_sha }} # {{ ciwf_version }}
 {%- endmacro -%}
 {%- set header = '# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.' -%}
+{#- Cache writes: only trusted runs save (the nightly and manual runs on main,
+    and the merge queue). Pull requests restore only, so an untrusted change
+    never writes a cache entry that a later run restores. -#}
+{%- set save_expr = "github.ref == 'refs/heads/main' || github.event_name == 'merge_group'" -%}
+{#- A GitHub Actions expression: ex("a == b") renders ${{ a == b }}. -#}
+{%- macro ex(e) -%}
+{{ '${{ ' ~ e ~ ' }}' }}
+{%- endmacro -%}

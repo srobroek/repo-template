@@ -14,3 +14,6 @@ file+scripts/greeting.sh
 file+CONTRIBUTING.md
 +repos/srobroek/demo-shell/private-vulnerability-reporting
 has:SECURITY.md:GitHub private vulnerability reporting
+# Caching (repo-template caching pass).
+ci+  changes:
+ci-actions/cache/restore
