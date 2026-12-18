@@ -36,7 +36,7 @@
   'ts': {
     'id': 'pnpm',
     'comment': 'The pnpm store, keyed on pnpm-lock.yaml.',
-    'script': 'echo "path=$(pnpm store path --silent)"\necho "prefix=pnpm-$RUNNER_OS-$RUNNER_ARCH-pnpm$(pnpm --version)"',
+    'script': 'echo "path=$(pnpm store path --silent)"\necho "prefix=pnpm-$RUNNER_OS-$RUNNER_ARCH-node$(node --version)-pnpm$(pnpm --version)"',
     'files': "'pnpm-lock.yaml'",
   } if ctx.pnpm else {
     'id': 'bun',
@@ -71,8 +71,10 @@
     - meta: docs, licence and repository metadata, and lint-only configs;
     - the own sources and manifests of each other language this repository
       has (shell scripts are on no list: other tests may run them). A file
-      of a language the repository does not have runs every test job. -#}
-{%- set meta_paths = ['**/*.md', 'docs/**', 'mkdocs.yml', 'LICENSE', 'LICENSES/**', 'REUSE.toml', '.copier-answers.yml', '.gitignore', '.editorconfig', '.github/ISSUE_TEMPLATE/**', '.github/CODEOWNERS', '.github/workflows/nightly.yml', '.github/workflows/pr-title.yml', '.github/workflows/release-please.yml', '.github/workflows/docs.yml', '.config/ciwf/**', '.pre-commit-config.yaml', '.markdownlint-cli2.yaml', '.gitleaks.toml', 'renovate.json', 'release-please-config.json', '.release-please-manifest.json'] %}
+      of a language the repository does not have runs every test job.
+    A job's own files (own-<job>) select it wherever they are, under docs/
+    or infra/ too. -#}
+{%- set meta_paths = ['*.md', '.github/**/*.md', 'docs/**', 'mkdocs.yml', 'LICENSE', 'LICENSES/**', 'REUSE.toml', '.copier-answers.yml', '.gitignore', '.editorconfig', '.github/ISSUE_TEMPLATE/**', '.github/CODEOWNERS', '.github/workflows/nightly.yml', '.github/workflows/pr-title.yml', '.github/workflows/release-please.yml', '.github/workflows/docs.yml', '.config/ciwf/**', '.pre-commit-config.yaml', '.markdownlint-cli2.yaml', '.gitleaks.toml', 'renovate.json', 'release-please-config.json', '.release-please-manifest.json'] %}
 {%- set own_paths = {
   'rust': ['**/*.rs', '**/Cargo.toml', 'Cargo.lock', '.cargo/**', 'rust-toolchain*', 'rustfmt.toml', 'deny.toml'],
   'python': ['**/*.py', '**/*.pyi', 'pyproject.toml', 'uv.lock'],
@@ -254,6 +256,13 @@ jobs:
               - 'docs/**'
               - 'mkdocs.yml'
 {%- endif %}
+{%- set select_paths = dict(own_paths, shell=['**/*.sh', '**/*.bash', '**/*.bats']) %}
+{%- for l in ctx.test_languages %}
+            own-test-{{ l }}:
+{%- for glob in select_paths[l] %}
+              - '{{ glob }}'
+{%- endfor %}
+{%- endfor %}
 {%- for job in ns.planned if job != 'docs' %}
             {{ job }}:
               - '**'
@@ -280,7 +289,7 @@ jobs:
             --argjson planned '{{ ns.planned | tojson }}' '
             ($event != "pull_request" or $files >= 3000 or ($changes | index("all") != null)) as $all
             | [($always[] | {key: ., value: true}),
-               ($planned[] | {key: ., value: ($all or (. as $j | $changes | index($j) != null))})]
+               ($planned[] | {key: ., value: ($all or (. as $j | $changes | (index($j) != null or index("own-" + $j) != null)))})]
             | from_entries')
           echo "plan: $plan"
           echo "plan=$plan" >>"$GITHUB_OUTPUT"

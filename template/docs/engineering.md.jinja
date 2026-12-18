@@ -75,10 +75,18 @@ departure from a standard) updates this file in the same PR.
 - `ci.yml`: the shared lint, security, supply-chain and secrets workflows,
   this repository's test jobs, and `ci-gate`. The shared checks run on every
   ready pull request{{ ', in the merge queue' if ctx.merge_queue else '' }} and nightly. `ci-gate / verdict` is the only required check.
-- On a pull request, the `changes` job selects the test{{ ' and docs' if docs_site else '' }} jobs: it skips a
-  job only when every changed file is on that job's skip list (docs,
-  metadata, and the other languages' files). `ci-gate` accepts those skips.
-  Other runs test everything.
+{%- if ctx.test_languages or docs_site %}
+- On a pull request, the `changes` job plans the jobs below. A change to
+  `mise.toml`, `mise.lock`, the `justfile` or `ci.yml` selects all of them,
+  and `ci-gate` accepts the skips. Other runs test everything.
+{%- if ctx.test_languages %}
+  - A test job runs when it owns a changed file, or when a changed file is
+    off its skip list (docs, metadata, and the other languages' files).
+{%- endif %}
+{%- if docs_site %}
+  - The docs job runs when `docs/` or `mkdocs.yml` changed.
+{%- endif %}
+{%- endif %}
 - Caches: the nightly run on main{{ ' and the merge queue save' if ctx.merge_queue else ' saves' }} them; pull requests
   only restore. A pool runner uses the host's caches instead of the GitHub
   cache. The `ci.yml` header lists the caches and the 10 GB limit.

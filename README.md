@@ -92,9 +92,11 @@ repositories.
   - docs, licence files, repository metadata and lint-only configs
   - the sources and manifests of the repository's other languages
 
-  The plan skips a test job when every changed file is on its skip list. Any
-  other file runs every test job. A change to `mise.toml`, `mise.lock`, the
-  `justfile` or `ci.yml` runs every job. The merge queue, nightly and manual
+  The plan skips a test job when every changed file is on its skip list. A file
+  that the job owns still selects it. For example, a Go file under `docs/`
+  selects `test-go`. Any other file runs every test job. The `docs` job runs
+  when `docs/` or `mkdocs.yml` changed. A change to `mise.toml`, `mise.lock`,
+  the `justfile` or `ci.yml` runs every job. The merge queue, nightly and manual
   runs also run every job. `ci-gate` passes a skipped job only when the plan
   left it out.
 - In an organization repository, one `select-runner` call per job class routes

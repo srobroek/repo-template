@@ -19,7 +19,8 @@ ALL = "all jobs"
 TESTS = "every test job"
 NONE = "no job"
 DOCS = "docs"
-# path -> the planned jobs it selects: ALL, TESTS, NONE, DOCS, or a language.
+# path -> the planned jobs it selects: ALL, TESTS, NONE, DOCS, or a language
+# with an optional "+<job>" that also owns the path.
 # A language's own file selects that language's test job when the render has
 # it, and every test job when it does not.
 CASES = {
@@ -32,6 +33,10 @@ CASES = {
     ".github/workflows/nightly.yml": NONE,
     "renovate.json": NONE,
     "docs/guide.md": DOCS,
+    "docs/example_test.go": "go+docs",
+    "infra/lambda/main_test.go": "go+test-terraform",
+    "docs/tools/check.py": "python+docs",
+    "tests/fixtures/notes.md": TESTS,
     "mkdocs.yml": DOCS,
     "src/lib.rs": "rust",
     "Cargo.lock": "rust",
@@ -115,12 +120,12 @@ def main() -> int:
         print("::error::the planner does not use predicate-quantifier: some-with-excludes", file=sys.stderr)
         return 1
     filters = read_filters(text)
-    planned = set(filters) - {"all"}
+    planned = {job for job in filters if job != "all" and not job.startswith("own-")}
     tests = {job for job in planned if job.startswith("test-")}
     matches = {job: matcher(globs) for job, globs in filters.items()}
     bad = []
     for sample, expected in CASES.items():
-        hit = {job for job, match in matches.items() if match(sample)}
+        hit = {job.removeprefix("own-") for job, match in matches.items() if match(sample)}
         got = planned if "all" in hit else hit
         if expected == ALL:
             want = planned
@@ -131,8 +136,19 @@ def main() -> int:
         elif expected == DOCS:
             want = {"docs"} & planned
         else:
-            own = f"test-{expected}"
-            want = {own} if own in planned else tests
+            # "go+docs": a Go file that docs (or another job) also owns. A
+            # file of a language the render lacks runs every test job, unless
+            # it sits under docs/ (on the skip list).
+            lang, _, extra = expected.partition("+")
+            own = f"test-{lang}"
+            if own in planned:
+                want = {own}
+            elif extra == "docs":
+                want = set()
+            else:
+                want = set(tests)
+            if extra:
+                want |= {extra} & planned
         if got != want:
             bad.append(f"{sample}: selects {sorted(got)}, want {sorted(want)}")
     for line in bad:
