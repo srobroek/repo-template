@@ -1,7 +1,7 @@
 # Cargo settings for every checkout of this repository.
 #
-# There is deliberately no target directory override here, and none belongs
-# in mise.toml or CI: each repository builds into its own target/ (Worktrunk
+# This file sets no target directory override, and mise.toml and CI must
+# not set one either: each repository builds into its own target/ (Worktrunk
 # shares one per repository across its worktrees). One machine-wide target
 # directory lets concurrent builds of different repositories fight over
 # fingerprints and locks. sccache (RUSTC_WRAPPER in mise.toml) is the cache

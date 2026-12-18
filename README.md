@@ -226,7 +226,7 @@ holds what the rendered repository downloads:
 - the hook environments
 - the uv, cargo, sccache, Go, pnpm and bun caches
 
-Runs on `main` save the entry at most once a week, and pull requests restore
-it. The `generate`
+Runs on `main` save an entry at most once per week and set of tool and hook
+pins. Pull requests restore it. The `generate`
 job renders into a fixed path, so sccache finds the entries of the rendered
 crate.
