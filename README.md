@@ -37,7 +37,9 @@ A rendered repository has:
 uvx copier copy --trust gh:srobroek/repo-template my-repo
 cd my-repo
 just setup                              # tools and git hooks
+git add -A                              # the hooks check tracked files
 just ci                                 # hooks, checks and tests
+git commit -m "chore: start from srobroek/repo-template"
 gh repo create OWNER/my-repo --public --source . --push
 bash scripts/setup-repo.sh --dry-run    # review, then run without --dry-run
 ```
@@ -105,7 +107,9 @@ repositories.
 again: it changes only what differs. `--dry-run` prints every call without
 making one. The script never prints a secret value. It sets:
 
-- Squash merges only, auto-merge, and branch deletion on merge.
+- Squash merges only, and branch deletion on merge.
+- Auto-merge. A private repository on GitHub Free has no auto-merge, so the
+  script reports the refusal and continues.
 - Secret scanning, push protection and Dependabot alerts.
 - SHA-pinned actions only.
 - Approval for fork pull requests from outside contributors, in a public
@@ -113,8 +117,7 @@ making one. The script never prints a secret value. It sets:
 - In a public repository, a `main` ruleset that requires `ci-gate / verdict`.
   When an organization owns the repository, the ruleset adds a merge queue.
 - For a copyleft license, the CLA status `license/cla` as a required check.
-  A queued repository does not require it, because cla-assistant.io does not
-  report on merge-group commits.
+  cla-assistant.io also sets it on merge-group commits.
 - Repository-level copies of the release App variables and secret, through
   fnox. The script copies them when no organization values reach the
   repository: a personal account, or a private repository.
@@ -151,6 +154,8 @@ checks:
   `ci.yml` and the rendered files
 - `just --summary` and `just ci`
 - that the staged-secret hook blocks a staged token
+- the settings script against a stub `gh`: it continues after a refused
+  setting, and a rerun updates the ruleset instead of adding one
 
 The answer sets cover each language alone, plus one render with every
 language.
