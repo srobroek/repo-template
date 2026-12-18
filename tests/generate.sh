@@ -68,9 +68,16 @@ log "expectations ($expect)"
 out=$(bash scripts/setup-repo.sh --dry-run)
 printf '%s\n' "$out"
 ci=$(<.github/workflows/ci.yml)
+manifest_args=()
 while IFS= read -r line; do
   case "$line" in
     '' | '#'*) ;;
+    has:*)
+      rest=${line#has:}
+      grep -qF -- "${rest#*:}" "${rest%%:*}" || fail "${rest%%:*} lacks: ${rest#*:}"
+      ;;
+    desc:*) manifest_args+=(--desc "${line#desc:}") ;;
+    holder:*) manifest_args+=(--holder "${line#holder:}") ;;
     ci+*) grep -qF -- "${line#ci+}" <<<"$ci" || fail "ci.yml lacks: ${line#ci+}" ;;
     ci-*) if grep -qF -- "${line#ci-}" <<<"$ci"; then fail "ci.yml has: ${line#ci-}"; fi ;;
     file+*) [ -e "${line#file+}" ] || fail "missing file: ${line#file+}" ;;
@@ -80,6 +87,18 @@ while IFS= read -r line; do
     *) fail "bad line in $expect: $line" ;;
   esac
 done <"$expect"
+python3 "$root/tests/manifests.py" "${manifest_args[@]}" || fail "a manifest does not parse or match"
+
+log "pool routing fits the pool"
+# min-idle is the number of jobs routed to the class, and stays within the
+# pool's capacity: 4 light and 2 heavy jobs.
+for class in light:4 heavy:2; do
+  name=${class%%:*} cap=${class#*:}
+  idle=$(sed -n "/^  select-$name:/,/^  [a-z]/s/^ *min-idle: \([0-9]*\).*/\1/p" <<<"$ci")
+  routed=$(grep -c "^    needs: select-$name\$" <<<"$ci" || true)
+  [ "${idle:-0}" = "$routed" ] || fail "select-$name min-idle ${idle:-none} but $routed jobs routed"
+  [ "$routed" -le "$cap" ] || fail "$routed $name jobs routed; the pool has $cap"
+done
 
 log "setup-repo.sh against a stub gh"
 # A refused setting must not stop the run, and a rerun must update the
