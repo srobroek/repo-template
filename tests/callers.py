@@ -75,25 +75,31 @@ def load_called(name, sha, source):
     return {k: call.get(k) or {} for k in ("inputs", "secrets", "outputs")}
 
 
+def ls_remote(tag):
+    """The `git ls-remote` listing of a tag, with a timeout and bounded retries."""
+    cmd = ["git", "ls-remote", f"https://github.com/{REPO}", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"]
+    reason = ""
+    for attempt in range(RETRIES):
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+        except subprocess.TimeoutExpired:
+            reason = "timed out"
+        else:
+            if not done.returncode:
+                return done.stdout
+            reason = done.stderr.strip()
+        time.sleep(2 * (attempt + 1))
+    raise OSError(f"git ls-remote failed for {tag}: {reason}")
+
+
 def tag_commit(tag, source):
     """The commit a ci-workflows tag names, or None."""
     if source:
         cmd = ["git", "-C", source, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"]
         out = subprocess.run(cmd, capture_output=True, text=True, check=False).stdout.split()
         return out[0] if out else None
-    cmd = ["git", "ls-remote", f"https://github.com/{REPO}", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"]
-    for attempt in range(RETRIES):
-        try:
-            done = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
-        except subprocess.TimeoutExpired:
-            done = None
-        if done and not done.returncode:
-            break
-        time.sleep(2 * (attempt + 1))
-    else:
-        raise OSError(f"git ls-remote failed for {tag}: {done.stderr.strip() if done else 'timed out'}")
     refs = {}
-    for line in done.stdout.splitlines():
+    for line in ls_remote(tag).splitlines():
         sha, ref = line.split()
         refs[ref] = sha
     # An annotated tag lists its commit under the peeled ref.
