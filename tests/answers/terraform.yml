@@ -1,0 +1,14 @@
+---
+# Terraform alone (the Terraform CLI). Private, user-owned, AGPL-3.0-only: no
+# ruleset, so the CLA is linked but not required.
+project_name: demo-terraform
+project_description: Terraform module
+github_owner: srobroek
+owner_type: user
+visibility: private
+languages: [terraform]
+iac_tool: terraform
+license: AGPL-3.0-only
+docs_site: false
+beads: embedded
+speckit: false

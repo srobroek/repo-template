@@ -1,0 +1,15 @@
+# "+text"/"-text": the setup script dry run has/lacks text. "ci+text"/"ci-text":
+# .github/workflows/ci.yml has/lacks text. "file+path"/"file-path": the path
+# exists/does not exist in the rendered repository.
++"type": "merge_queue"
+-"context": "license/cla"
++repos/example-org/demo-all/pages
+ci+select-light:
+ci+select-heavy:
+ci+min-idle: 2 # one per heavy job: lint, test-rust
+ci+min-idle: 5 # one per light job: test-python, test-ts, test-go, test-shell, test-terraform
+ci-advisory:
+file+bun.lock
+file+Cargo.lock
+file+uv.lock
+file+.github/workflows/docs.yml

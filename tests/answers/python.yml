@@ -1,0 +1,14 @@
+---
+# Python alone. Private, organization-owned: no ruleset, repo-level copies of
+# the release App values, light pool class, central Beads.
+project_name: demo-python
+project_description: Python service
+github_owner: example-org
+owner_type: organization
+visibility: private
+languages: [python]
+python_package: demo_python
+license: Apache-2.0
+docs_site: false
+beads: central
+speckit: false

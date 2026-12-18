@@ -1,0 +1,14 @@
+---
+# TypeScript with pnpm alone. Public, user-owned: ruleset without a queue,
+# no pool routing, repo-level copies of the release App values.
+project_name: demo-ts
+project_description: TypeScript tool
+github_owner: srobroek
+owner_type: user
+visibility: public
+languages: [ts]
+ts_package_manager: pnpm
+license: Apache-2.0
+docs_site: false
+beads: embedded
+speckit: false
