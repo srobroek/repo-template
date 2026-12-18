@@ -15,9 +15,19 @@ step() { printf '\n[post-copy] %s\n' "$*"; }
 skip() { printf '[post-copy] skipped: %s\n' "$*"; }
 uses() { [[ "$LANGUAGES" == *" $1 "* ]]; }
 
-# Run a tool at the version mise.toml pins when mise is present.
-run() {
-  if has mise; then mise exec -- "$@"; else "$@"; fi
+# lock TOOL COMMAND...: write a lockfile with TOOL at the version mise.toml
+# pins. Without mise or TOOL, print the command for later instead. A tool that
+# runs and fails still fails the copy.
+lock() {
+  local tool=$1
+  shift
+  if has mise; then
+    mise exec -- "$@"
+  elif has "$tool"; then
+    "$@"
+  else
+    skip "$tool is not installed; later run: $*"
+  fi
 }
 
 git_init() {
@@ -33,19 +43,19 @@ mise_trust() {
 lockfiles() {
   if uses rust; then
     step "Cargo.lock"
-    run cargo generate-lockfile
+    lock cargo cargo generate-lockfile
   fi
   if uses python; then
     step "uv.lock"
-    run uv lock
+    lock uv uv lock
   fi
   if uses ts; then
     if [ "${TS_PACKAGE_MANAGER:-pnpm}" = bun ]; then
       step "bun.lock"
-      run bun install --lockfile-only
+      lock bun bun install --lockfile-only
     else
       step "pnpm-lock.yaml"
-      run pnpm install --lockfile-only
+      lock pnpm pnpm install --lockfile-only
     fi
   fi
 }
