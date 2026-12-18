@@ -1,0 +1,132 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+# Entry points for people and CI. CI calls these recipes, so a green `just ci`
+# on a laptop means a green CI run.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# Hooks that never run in CI: the staged-diff scan only makes sense before a commit.
+ci_skip := "gitleaks-staged"
+
+# List the recipes.
+default:
+    @just --list
+
+# Install the pinned tools and the git hooks.
+setup:
+    mise install
+    prek install
+
+# Every hook on every file.
+lint:
+    SKIP={{ '{{ci_skip}}' }} prek run --all-files --show-diff-on-failure
+
+# The hooks whose files changed since base, on those files.
+lint-changed base="origin/main":
+    SKIP={{ '{{ci_skip}}' }} prek run --from-ref "{{ '{{base}}' }}" --to-ref HEAD --show-diff-on-failure
+
+# Project-wide checks that take no file list. The shared lint.yml runs this recipe.
+check:{% for l in ctx.test_languages if l in ['rust', 'python', 'ts', 'go', 'terraform'] %} check-{{ l }}{% endfor %}
+{%- if not (ctx.rust or ctx.python or ctx.ts or ctx.go or ctx.terraform) %}
+    @echo "no project-wide checks: the hooks cover every file"
+{%- endif %}
+
+# Every test suite.
+test:{% for l in ctx.test_languages %} test-{{ l }}{% endfor %}
+{%- if not ctx.test_languages %}
+    @echo "no tests yet"
+{%- endif %}
+
+# What CI runs: hooks, project-wide checks and tests.
+ci: lint check test
+{%- if ctx.rust %}
+
+# ---- Rust ----
+
+check-rust:
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+
+test-rust:
+    cargo test --workspace --locked
+{%- endif %}
+{%- if ctx.python %}
+
+# ---- Python ----
+
+python-install:
+    uv sync --locked
+
+check-python: python-install
+    uv run pyright
+
+test-python: python-install
+    uv run pytest -q
+{%- endif %}
+{%- if ctx.pnpm %}
+
+# ---- TypeScript ----
+
+ts-install:
+    pnpm install --frozen-lockfile
+
+check-ts: ts-install
+    pnpm exec tsc --noEmit
+
+test-ts: ts-install
+    pnpm exec vitest run
+{%- endif %}
+{%- if ctx.bun %}
+
+# ---- TypeScript ----
+
+ts-install:
+    bun install --frozen-lockfile
+
+check-ts: ts-install
+    bun x tsc --noEmit
+
+test-ts: ts-install
+    bun test
+{%- endif %}
+{%- if ctx.go %}
+
+# ---- Go ----
+
+check-go:
+    go vet ./...
+    golangci-lint run
+
+test-go:
+    go test ./...
+{%- endif %}
+{%- if ctx.shell %}
+
+# ---- Shell ----
+
+test-shell:
+    bats tests/shell
+{%- endif %}
+{%- if ctx.terraform %}
+
+# ---- {{ 'OpenTofu' if ctx.tf == 'tofu' else 'Terraform' }} ----
+
+check-terraform:
+    {{ ctx.tf }} -chdir=infra init -backend=false -input=false
+    {{ ctx.tf }} -chdir=infra validate
+
+test-terraform:
+    {{ ctx.tf }} -chdir=infra init -backend=false -input=false
+    {{ ctx.tf }} -chdir=infra test
+{%- endif %}
+{%- if docs_site %}
+
+# ---- Docs site ----
+
+# Build the site into site/ (mkdocs-material through uvx; no project venv).
+docs-build:
+    uvx --from mkdocs-material==9.8.3 mkdocs build --strict
+
+# Serve the site locally with live reload.
+docs-serve:
+    uvx --from mkdocs-material==9.8.3 mkdocs serve
+{%- endif %}

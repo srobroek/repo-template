@@ -1,0 +1,12 @@
+#!/usr/bin/env bats
+
+setup() {
+  # shellcheck source=/dev/null # bats sets BATS_TEST_DIRNAME at run time
+  source "$BATS_TEST_DIRNAME/../../scripts/greeting.sh"
+}
+
+@test "greeting greets by name" {
+  run greeting world
+  [ "$status" -eq 0 ]
+  [ "$output" = "Hello, world!" ]
+}

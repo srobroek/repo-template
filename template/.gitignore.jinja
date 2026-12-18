@@ -1,0 +1,40 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+.DS_Store
+.env
+.env.*
+*.log
+{%- if ctx.rust %}
+
+# Rust
+/target/
+{%- endif %}
+{%- if ctx.python %}
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+dist/
+{%- endif %}
+{%- if ctx.ts %}
+
+# TypeScript
+node_modules/
+coverage/
+*.tsbuildinfo
+{%- endif %}
+{%- if ctx.terraform %}
+
+# Terraform and OpenTofu
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+{%- endif %}
+{%- if docs_site %}
+
+# Docs site build
+/site/
+{%- endif %}

@@ -1,0 +1,12 @@
+run "greets_by_name" {
+  command = plan
+
+  variables {
+    name = "world"
+  }
+
+  assert {
+    condition     = output.greeting == "Hello, world!"
+    error_message = "greeting is not \"Hello, world!\""
+  }
+}
