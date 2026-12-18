@@ -48,8 +48,6 @@ jobs:
             {% raw %}${{ steps.uv-dir.outputs.prefix }}-{% endraw %}
       - run: just docs-build
       - if: {{ ctx.ex("github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true'") }}
-        run: uv cache prune --ci
-      - if: {{ ctx.ex("github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true'") }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: {% raw %}${{ steps.uv-dir.outputs.path }}{% endraw %}

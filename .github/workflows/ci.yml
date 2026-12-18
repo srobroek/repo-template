@@ -110,8 +110,6 @@ jobs:
       # next run.
       - run: just test ${{ matrix.set }} "$RUNNER_TEMP/gen/${{ matrix.set }}"
       - if: ${{ github.ref == 'refs/heads/main' && steps.gen.outputs.cache-hit != 'true' }}
-        run: uv cache prune --ci
-      - if: ${{ github.ref == 'refs/heads/main' && steps.gen.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -152,8 +150,6 @@ jobs:
           restore-keys: |
             uv-copier-${{ runner.os }}-${{ runner.arch }}-
       - run: just test-update test-validators
-      - if: ${{ github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true' }}
-        run: uv cache prune --ci
       - if: ${{ github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

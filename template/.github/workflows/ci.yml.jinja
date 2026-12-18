@@ -32,41 +32,35 @@
     'comment': 'uv downloads and builds, keyed on uv.lock.',
     'script': 'echo "path=$(uv cache dir)"\necho "prefix=uv-$RUNNER_OS-$RUNNER_ARCH-py$(python -c \'import platform; print(platform.python_version())\')"',
     'files': "'uv.lock'",
-    'prune': 'uv cache prune --ci',
   },
   'ts': {
     'id': 'pnpm',
     'comment': 'The pnpm store, keyed on pnpm-lock.yaml.',
     'script': 'echo "path=$(pnpm store path --silent)"\necho "prefix=pnpm-$RUNNER_OS-$RUNNER_ARCH-pnpm$(pnpm --version)"',
     'files': "'pnpm-lock.yaml'",
-    'prune': '',
   } if ctx.pnpm else {
     'id': 'bun',
     'comment': 'The bun install cache, keyed on bun.lock.',
     'script': 'echo "path=$HOME/.bun/install/cache"\necho "prefix=bun-$RUNNER_OS-$RUNNER_ARCH-bun$(bun --version)"',
     'files': "'bun.lock'",
-    'prune': '',
   },
   'go': {
     'id': 'go',
     'comment': 'The Go module and build caches, keyed on go.mod and go.sum.',
     'script': 'echo "path<<EOF"\ngo env GOMODCACHE GOCACHE\necho EOF\necho "prefix=go-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)"',
     'files': "'go.mod', 'go.sum'",
-    'prune': '',
   },
   'terraform': {
     'id': 'tf',
     'comment': 'The provider plugin cache (TF_PLUGIN_CACHE_DIR), keyed on the lock files.',
     'script': 'dir="$RUNNER_TEMP/terraform-plugins"\nmkdir -p "$dir"\necho "TF_PLUGIN_CACHE_DIR=$dir" >>"$GITHUB_ENV"\necho "path=$dir"\necho "prefix=' ~ ctx.tf ~ '-$RUNNER_OS-$RUNNER_ARCH-$(' ~ ctx.tf ~ ' version -json | jq -r .terraform_version)"',
     'files': "'**/.terraform.lock.hcl'",
-    'prune': '',
   },
   'docs': {
     'id': 'uv',
     'comment': 'uv downloads for uvx mkdocs, keyed on the justfile (it pins mkdocs-material).',
     'script': 'echo "path=$(uv cache dir)"\necho "prefix=uv-docs-$RUNNER_OS-$RUNNER_ARCH"',
     'files': "'justfile'",
-    'prune': 'uv cache prune --ci',
   },
 } %}
 {#- Changed paths that select each planned job on a pull request. A change to
@@ -158,10 +152,6 @@
 {%- endmacro %}
 {%- macro cache_save(c, job) %}
 {%- set cond = ((hosted(job) ~ ' && ') if hosted(job) else '') ~ '(' ~ ctx.save_expr ~ ") && steps." ~ c.id ~ ".outputs.cache-hit != 'true'" %}
-{%- if c.prune %}
-      - if: {{ ctx.ex(cond) }}
-        run: {{ c.prune }}
-{%- endif %}
       - if: {{ ctx.ex(cond) }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

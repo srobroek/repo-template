@@ -128,7 +128,7 @@ the same toolchain.
 | mise tools | `jdx/mise-action` cache, keyed on the mise config and the tools the job installs | the same |
 | Shared workflows | `cache: true` on `lint`, `security`, `supply-chain` and `codeql` | the same |
 | Rust | sccache in the GitHub cache (`mozilla-actions/sccache-action`, read-only on pull requests), and `Swatinem/rust-cache` for `target/` and the registry | sccache on the host (`SCCACHE_DIR` from the image), without rust-cache |
-| Python | the uv cache, keyed on `uv.lock`, pruned with `uv cache prune --ci` before a save | the host's uv cache, with `UV_LINK_MODE=copy` |
+| Python | the uv cache, keyed on `uv.lock` | the host's uv cache, with `UV_LINK_MODE=copy` |
 | TypeScript | the pnpm store (`pnpm-lock.yaml`) or `~/.bun/install/cache` (`bun.lock`) | the host's store |
 | Go | `GOMODCACHE` and `GOCACHE`, keyed on `go.mod` and `go.sum` | the host's caches |
 | Terraform, OpenTofu | `TF_PLUGIN_CACHE_DIR`, keyed on `.terraform.lock.hcl` | (the tests run hosted) |
