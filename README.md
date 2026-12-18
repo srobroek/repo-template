@@ -88,8 +88,13 @@ repositories.
 
   The required check is `ci-gate / verdict`.
 - In an organization repository, one `select-runner` call per job class routes
-  the lint and test jobs to the self-hosted pool. The routing is best-effort.
-  Rust jobs use the heavy class, and the other jobs use the light class.
+  jobs to the self-hosted pool. The routing is best-effort:
+  - heavy class: `lint` and the Rust tests
+  - light class: `supply-chain` and the Python, TypeScript and Go tests
+  - hosted: `security`, `secrets`, and the shell and Terraform tests
+
+  The `min-idle` of each class is its number of jobs, at most 4 light and 2
+  heavy.
 - When the pool has no idle runner, a job uses the fallback. On odd run numbers
   the fallback is Blacksmith, if the organization variable `BLACKSMITH_ENABLED`
   is `true`. Otherwise it is `ubuntu-latest`.
@@ -151,7 +156,9 @@ checks:
 
 - the managed-CI header and the default pin
 - the expectations in `tests/expect/<set>.txt`: the settings dry run,
-  `ci.yml` and the rendered files
+  `ci.yml`, the rendered files, and the parsed manifest values
+- that every TOML and JSON file parses (`tests/manifests.py`)
+- that each selector's `min-idle` equals its routed jobs and fits the pool
 - `just --summary` and `just ci`
 - that the staged-secret hook blocks a staged token
 - the settings script against a stub `gh`: it continues after a refused
