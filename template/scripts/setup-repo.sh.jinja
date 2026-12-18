@@ -110,17 +110,20 @@ preflight() {
 }
 
 merge_settings() {
-  say "Merges: squash only, PR title as the subject, auto-merge, delete merged branches"
+  say "Merges: squash only, PR title as the subject, delete merged branches"
   api PATCH "repos/$REPO" '{
   "allow_squash_merge": true,
   "allow_merge_commit": false,
   "allow_rebase_merge": false,
-  "allow_auto_merge": true,
   "allow_update_branch": true,
   "delete_branch_on_merge": true,
   "squash_merge_commit_title": "PR_TITLE",
   "squash_merge_commit_message": "COMMIT_MESSAGES"
 }'
+  # A private repository on GitHub Free has no auto-merge; a refusal must not
+  # stop the settings that follow.
+  say "Merges: auto-merge"
+  try_api PATCH "repos/$REPO" '{ "allow_auto_merge": true }'
 }
 
 security_settings() {
@@ -159,10 +162,9 @@ actions_settings() {
 ruleset_body() {
   local checks strict queue=""
   checks="{ \"context\": \"$GATE_CONTEXT\" }"
-  # cla-assistant.io reports on pull requests only, never on merge-group
-  # commits, so a required CLA status would stall the queue. With a queue the
-  # CLA status stays visible on the PR but is not required.
-  if [ "$COPYLEFT" = true ] && [ "$MERGE_QUEUE" != true ]; then checks="$checks, { \"context\": \"$CLA_CONTEXT\" }"; fi
+  # cla-assistant.io also reports on merge-group commits of public
+  # repositories, so the queue can require the CLA status too.
+  if [ "$COPYLEFT" = true ]; then checks="$checks, { \"context\": \"$CLA_CONTEXT\" }"; fi
   if [ "$MERGE_QUEUE" = true ]; then
     # The queue tests each group against the latest main, so a strict policy
     # would only force rebases.
@@ -205,9 +207,14 @@ ruleset() {
     return 0
   fi
   local id=""
-  say "Ruleset 'main': require $GATE_CONTEXT$([ "$COPYLEFT" = true ] && [ "$MERGE_QUEUE" != true ] && printf ' and %s' "$CLA_CONTEXT")$([ "$MERGE_QUEUE" = true ] && printf ', merge queue')"
+  say "Ruleset 'main': require $GATE_CONTEXT$([ "$COPYLEFT" = true ] && printf ' and %s' "$CLA_CONTEXT")$([ "$MERGE_QUEUE" = true ] && printf ', merge queue')"
   if [ "$DRY_RUN" != true ]; then
-    id=$(gh api "repos/$REPO/rulesets" --jq '.[] | select(.name == "main" and .target == "branch") | .id' | head -n 1)
+    # Only this repository's own rulesets: an organization ruleset named
+    # "main" is not ours to update.
+    local ids
+    ids=$(gh api --paginate "repos/$REPO/rulesets?includes_parents=false" \
+      --jq '.[] | select(.name == "main" and .target == "branch" and .source_type == "Repository") | .id')
+    id=${ids%%$'\n'*}
   fi
   if [ -n "$id" ]; then
     api PUT "repos/$REPO/rulesets/$id" "$(ruleset_body)"
@@ -279,7 +286,7 @@ cla() {
   fi
   note "https://cla-assistant.io/ (sign in, Configure CLA, choose ${REPO%%/*} or $REPO)"
   note "allow-list the bots: renovate[bot], dependabot[bot] and the release App's bot"
-  if [ "$RULESETS" = true ] && [ "$MERGE_QUEUE" != true ]; then
+  if [ "$RULESETS" = true ]; then
     note "the ruleset requires $CLA_CONTEXT: link the CLA before the first pull request, or nothing can merge"
   fi
 }
