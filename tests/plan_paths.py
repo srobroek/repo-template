@@ -2,9 +2,11 @@
 """Check the `changes` planner's path filters in a rendered ci.yml.
 
 Each sample path must select exactly the jobs listed for it, among the planned
-jobs that the render has. The globs follow dorny/paths-filter (picomatch with
-dot files): `**/` matches zero or more directories, `*` and `?` stay within
-one path segment.
+jobs that the render has. The filters follow dorny/paths-filter with
+`predicate-quantifier: some-with-excludes` and picomatch's dot option: a file
+matches a filter when it matches one pattern and no '!' pattern. In a glob,
+`**/` matches zero or more directories, `*` and `?` stay within one path
+segment, and `{a,b}` is an alternative.
 
 Usage: tests/plan_paths.py [.github/workflows/ci.yml]   (run in the render)
 """
@@ -13,35 +15,45 @@ import pathlib
 import re
 import sys
 
-ALL = "*"
-# path -> the planned jobs it selects (ALL: every job).
+ALL = "all jobs"
+TESTS = "every test job"
+NONE = "no job"
+DOCS = "docs"
+# path -> the planned jobs it selects: ALL, TESTS, NONE, DOCS, or a language.
+# A language's own file selects that language's test job when the render has
+# it, and every test job when it does not.
 CASES = {
     "mise.toml": ALL,
     "justfile": ALL,
     ".github/workflows/ci.yml": ALL,
-    "README.md": set(),
-    ".config/ciwf/ruff.toml": set(),
-    "src/lib.rs": {"test-rust", "test-python", "test-ts"},
-    "Cargo.lock": {"test-rust"},
-    ".cargo/config.toml": {"test-rust"},
-    "uv.lock": {"test-python"},
-    "pyproject.toml": {"test-python"},
-    "bun.lock": {"test-ts"},
-    "pnpm-lock.yaml": {"test-ts"},
-    "src/__snapshots__/index.test.ts.snap": {"test-rust", "test-python", "test-ts"},
-    "lib/__snapshots__/a.snap": {"test-ts"},
-    "tests/fixtures/data.json": {"test-rust", "test-python", "test-ts"},
-    "greeting.go": {"test-go"},
-    "go.sum": {"test-go"},
-    "testdata/golden.txt": {"test-go"},
-    "internal/x/testdata/in.json": {"test-go"},
-    "scripts/greeting.sh": {"test-shell"},
-    "tests/shell/fixtures/input.txt": {"test-rust", "test-python", "test-ts", "test-shell"},
-    "infra/main.tf": {"test-terraform"},
-    "infra/tests/extra.tofutest.hcl": {"test-terraform"},
-    "infra/modules/net/vars.tfvars": {"test-terraform"},
-    "docs/guide.md": {"docs"},
-    "mkdocs.yml": {"docs"},
+    "README.md": NONE,
+    "SECURITY.md": NONE,
+    ".config/ciwf/ruff.toml": NONE,
+    ".github/workflows/nightly.yml": NONE,
+    "renovate.json": NONE,
+    "docs/guide.md": DOCS,
+    "mkdocs.yml": DOCS,
+    "src/lib.rs": "rust",
+    "Cargo.lock": "rust",
+    ".cargo/config.toml": "rust",
+    "uv.lock": "python",
+    "src/demo/__init__.py": "python",
+    "package.json": "ts",
+    "module.test.mts": "ts",
+    "src/view.jsx": "ts",
+    "greeting.go": "go",
+    "go.sum": "go",
+    "infra/main.tf": "terraform",
+    "infra/tests/extra.tofutest.hcl": "terraform",
+    # Files on no list run every test job.
+    "pytest.ini": TESTS,
+    "pytest.toml": TESTS,
+    "vitest.config.json": TESTS,
+    "src/__snapshots__/index.test.ts.snap": TESTS,
+    "testdata/golden.txt": TESTS,
+    "tests/fixtures/data.json": TESTS,
+    "scripts/greeting.sh": TESTS,
+    "tests/shell/greeting.bats": TESTS,
 }
 
 
@@ -50,9 +62,6 @@ def glob_to_regex(glob: str) -> re.Pattern[str]:
     while i < len(glob):
         if glob.startswith("**/", i):
             out.append("(?:.*/)?")
-            i += 3
-        elif glob.startswith("/**", i) and i + 3 == len(glob):
-            out.append("(?:/.*)?")
             i += 3
         elif glob.startswith("**", i):
             out.append(".*")
@@ -63,6 +72,10 @@ def glob_to_regex(glob: str) -> re.Pattern[str]:
         elif glob[i] == "?":
             out.append("[^/]")
             i += 1
+        elif glob[i] == "{":
+            end = glob.index("}", i)
+            out.append("(?:" + "|".join(re.escape(a) for a in glob[i + 1 : end].split(",")) + ")")
+            i = end + 1
         else:
             out.append(re.escape(glob[i]))
             i += 1
@@ -86,20 +99,40 @@ def read_filters(text: str) -> dict[str, list[str]]:
     return filters
 
 
+def matcher(globs: list[str]):
+    include = [glob_to_regex(g) for g in globs if not g.startswith("!")]
+    exclude = [glob_to_regex(g[1:]) for g in globs if g.startswith("!")]
+    return lambda p: any(r.match(p) for r in include) and not any(r.match(p) for r in exclude)
+
+
 def main() -> int:
     path = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".github/workflows/ci.yml")
     text = path.read_text(encoding="utf-8")
     if "\n  changes:\n" not in text:
         print("no changes planner: nothing to check")
         return 0
+    if "predicate-quantifier: some-with-excludes" not in text:
+        print("::error::the planner does not use predicate-quantifier: some-with-excludes", file=sys.stderr)
+        return 1
     filters = read_filters(text)
     planned = set(filters) - {"all"}
-    compiled = {job: [glob_to_regex(g) for g in globs] for job, globs in filters.items()}
+    tests = {job for job in planned if job.startswith("test-")}
+    matches = {job: matcher(globs) for job, globs in filters.items()}
     bad = []
     for sample, expected in CASES.items():
-        hit = {job for job, regexes in compiled.items() if any(r.match(sample) for r in regexes)}
+        hit = {job for job, match in matches.items() if match(sample)}
         got = planned if "all" in hit else hit
-        want = planned if expected == ALL else expected & planned
+        if expected == ALL:
+            want = planned
+        elif expected == TESTS:
+            want = tests
+        elif expected == NONE:
+            want = set()
+        elif expected == DOCS:
+            want = {"docs"} & planned
+        else:
+            own = f"test-{expected}"
+            want = {own} if own in planned else tests
         if got != want:
             bad.append(f"{sample}: selects {sorted(got)}, want {sorted(want)}")
     for line in bad:

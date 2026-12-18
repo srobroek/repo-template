@@ -87,10 +87,16 @@ repositories.
   - one `test-<language>` job per language, and `docs` with a docs site
 
   The required check is `ci-gate / verdict`.
-- On a pull request, the `changes` job picks the test jobs whose paths
-  changed. A change to `mise.toml`, `mise.lock`, the `justfile` or `ci.yml`
-  picks every job. The merge queue, nightly and manual runs pick every job.
-  `ci-gate` passes a skipped job only when the plan left it out.
+- The `changes` job plans the test jobs of a pull request. Each test job
+  has a skip list:
+  - docs, licence files, repository metadata and lint-only configs
+  - the sources and manifests of the repository's other languages
+
+  The plan skips a test job when every changed file is on its skip list. Any
+  other file runs every test job. A change to `mise.toml`, `mise.lock`, the
+  `justfile` or `ci.yml` runs every job. The merge queue, nightly and manual
+  runs also run every job. `ci-gate` passes a skipped job only when the plan
+  left it out.
 - In an organization repository, one `select-runner` call per job class routes
   jobs to the self-hosted pool. The routing is best-effort:
   - heavy class: `lint` and the Rust tests
@@ -149,8 +155,8 @@ days.
   `RUSTC_WRAPPER=sccache`.
 - `.cargo/config.toml` sets `net.retry` and no target directory.
 - `just python-install` runs `uv sync --frozen`. `just check-python` runs
-  `uv lock --check` first. `pyproject.toml` sets `python-downloads = "manual"`,
-  so uv uses the Python that mise installs.
+  it, then `uv lock --check`, then pyright. `pyproject.toml` sets
+  `python-downloads = "manual"`, so uv uses the Python that mise installs.
 - `just ts-install` runs `pnpm install --frozen-lockfile --prefer-offline`.
   `tsconfig.json` writes incremental build info to `node_modules/.cache/tsc/`.
 
