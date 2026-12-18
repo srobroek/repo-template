@@ -15,9 +15,13 @@
   'terraform': 'just ' ~ iac_tool,
 } %}
 {#- Pool routing (organization repositories only; a personal account has no
-    pool). Rust compiles go to the heavy class, everything else is light. -#}
+    pool). Rust compiles go to the heavy class; lint, the tests and the
+    supply-chain audit otherwise go to the light class. security and secrets
+    download one binary each and finish in about a minute, so they stay hosted
+    and keep min-idle within the pool's light capacity. -#}
 {%- set ns = namespace(light=[], heavy=[], jobs=['lint', 'security', 'supply-chain', 'secrets']) %}
 {%- if ctx.is_org %}
+{%- set ns.light = ns.light + ['supply-chain'] %}
 {%- if ctx.rust %}{% set ns.heavy = ns.heavy + ['lint'] %}{% else %}{% set ns.light = ns.light + ['lint'] %}{% endif %}
 {%- for l in ctx.test_languages %}
 {%- if l == 'rust' %}{% set ns.heavy = ns.heavy + ['test-rust'] %}{% else %}{% set ns.light = ns.light + ['test-' ~ l] %}{% endif %}
@@ -120,12 +124,18 @@ jobs:
       sarif: false
 
   supply-chain:
+{%- if needs_for('supply-chain') %}
+    needs: {{ needs_for('supply-chain') }}
+{%- endif %}
     if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
     permissions:
       contents: read
     uses: {{ ctx.uses('supply-chain') }}
     with:
       sarif: false
+{%- if routed_input('supply-chain') %}
+      runs-on: {{ routed_input('supply-chain') }}
+{%- endif %}
 
   secrets:
     if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
