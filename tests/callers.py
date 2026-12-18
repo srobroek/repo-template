@@ -14,6 +14,7 @@ Needs PyYAML (the test runner supplies it through uvx).
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -22,20 +23,48 @@ import yaml
 
 REPO = "srobroek/ci-workflows"
 USES = re.compile(rf"^{REPO}/\.github/workflows/([\w-]+\.yml)@([0-9a-f]{{40}})$")
-COMMENT = re.compile(r"^\s*uses: (\S+) # (v\d+\.\d+\.\d+)\s*$", re.M)
-NEEDS_OUT = re.compile(r"needs\.([\w-]+)\.outputs\.([\w-]+)")
+# `uses:` of one job block, with its optional version comment.
+USES_LINE = re.compile(r"^    uses: (\S+)(?: # (v\d+\.\d+\.\d+))?\s*$", re.M)
+# needs.<job>.outputs.<name>, or needs.<job>.outputs['<name>'].
+NEEDS_OUT = re.compile(r"needs\.([\w-]+)\.outputs(?:\.([\w-]+)|\[\s*['\"]([\w-]+)['\"]\s*\])")
+RETRIES = 3
+
+
+def fetch(url):
+    """The body of a URL, retrying a transient failure a bounded number of times."""
+    for attempt in range(RETRIES):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as r:  # noqa: S310 (fixed https host)
+                return r.read().decode()
+        except urllib.error.HTTPError as e:
+            # 404 and the like are final; only a server error is worth another try.
+            if e.code < 500 or attempt == RETRIES - 1:
+                raise
+        except OSError:
+            if attempt == RETRIES - 1:
+                raise
+        time.sleep(2 * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
+def read_workflow(name, sha, source):
+    """The text of a called workflow at the pinned commit."""
+    path = f".github/workflows/{name}"
+    if source:
+        # The blob at the pinned commit, never the checkout's working tree.
+        cmd = ["git", "-C", source, "show", f"{sha}:{path}"]
+        done = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if done.returncode:
+            raise OSError(done.stderr.strip() or f"no {path} at {sha}")
+        return done.stdout
+    return fetch(f"https://raw.githubusercontent.com/{REPO}/{sha}/{path}")
 
 
 def load_called(name, sha, source):
     """The workflow_call interface of one called workflow, or an error string."""
     try:
-        if source:
-            text = (Path(source) / ".github/workflows" / name).read_text()
-        else:
-            url = f"https://raw.githubusercontent.com/{REPO}/{sha}/.github/workflows/{name}"
-            with urllib.request.urlopen(url, timeout=30) as r:  # noqa: S310 (fixed https host)
-                text = r.read().decode()
-    except (OSError, urllib.error.URLError) as e:
+        text = read_workflow(name, sha, source)
+    except OSError as e:
         return f"cannot read {name} at {sha}: {e}"
     doc = yaml.safe_load(text)
     # YAML 1.1 reads the key `on` as true.
@@ -53,8 +82,18 @@ def tag_commit(tag, source):
         out = subprocess.run(cmd, capture_output=True, text=True, check=False).stdout.split()
         return out[0] if out else None
     cmd = ["git", "ls-remote", f"https://github.com/{REPO}", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"]
+    for attempt in range(RETRIES):
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+        except subprocess.TimeoutExpired:
+            done = None
+        if done and not done.returncode:
+            break
+        time.sleep(2 * (attempt + 1))
+    else:
+        raise OSError(f"git ls-remote failed for {tag}: {done.stderr.strip() if done else 'timed out'}")
     refs = {}
-    for line in subprocess.run(cmd, capture_output=True, text=True, check=True).stdout.splitlines():
+    for line in done.stdout.splitlines():
         sha, ref = line.split()
         refs[ref] = sha
     # An annotated tag lists its commit under the peeled ref.
@@ -76,9 +115,12 @@ def check_file(path, source, interfaces, pins):
     """Checks the calls in one workflow file; fills interfaces and pins."""
     text = path.read_text()
     jobs = (yaml.safe_load(text) or {}).get("jobs") or {}
-    comments = {}
-    for u, v in COMMENT.findall(text):
-        comments.setdefault(u, set()).add(v)
+    # Each job's own `uses:` line, split on the two-space job keys.
+    blocks = {}
+    for block in re.split(r"(?m)^(?=  [\w-]+:\s*$)", text):
+        m = re.match(r"  ([\w-]+):", block)
+        if m:
+            blocks[m.group(1)] = USES_LINE.search(block)
     errors = []
     outputs = {}
     for job_id, job in jobs.items():
@@ -86,19 +128,23 @@ def check_file(path, source, interfaces, pins):
         if not uses.startswith(f"{REPO}/"):
             continue
         m = USES.match(uses)
-        if not m or uses not in comments:
+        line = blocks.get(job_id)
+        if not m or not line or not line.group(2):
             errors.append(f"{path.name}:{job_id}: `{uses}` is not a 40-hex pin with a # vX.Y.Z comment")
             continue
         name, sha = m.groups()
-        pins.update((sha, v) for v in comments[uses])
-        spec = interfaces.setdefault((name, sha), load_called(name, sha, source))
+        pins.add((sha, line.group(2)))
+        if (name, sha) not in interfaces:
+            interfaces[name, sha] = load_called(name, sha, source)
+        spec = interfaces[name, sha]
         if isinstance(spec, str):
             errors.append(f"{path.name}:{job_id}: {spec}")
             continue
         outputs[job_id] = set(spec["outputs"])
         errors += check_call(f"{path.name}:{job_id} -> {name}", job, spec)
     # Reads of a called job's outputs, anywhere in the file.
-    for job_id, out in sorted(set(NEEDS_OUT.findall(text))):
+    reads = {(j, dotted or bracket) for j, dotted, bracket in NEEDS_OUT.findall(text)}
+    for job_id, out in sorted(reads):
         if job_id in outputs and out not in outputs[job_id]:
             errors.append(f"{path.name}: needs.{job_id}.outputs.{out} is not an output of that workflow")
     return errors, len(outputs)
@@ -121,7 +167,14 @@ def main(argv):
     # One pin everywhere, and its version comment names the pinned commit.
     if len(pins) > 1:
         errors.append(f"the calls pin {len(pins)} different commits or versions: {sorted(pins)}")
-    errors += [f"the pin {sha} is not the commit of the tag {tag}" for sha, tag in sorted(pins) if tag_commit(tag, source) != sha]
+    for sha, tag in sorted(pins):
+        try:
+            commit = tag_commit(tag, source)
+        except OSError as e:
+            errors.append(f"cannot resolve the tag {tag}: {e}")
+            continue
+        if commit != sha:
+            errors.append(f"the pin {sha} is not the commit of the tag {tag}")
     if not calls:
         errors.append("no ci-workflows call found")
     for e in errors:
