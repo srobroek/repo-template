@@ -148,7 +148,8 @@ syncs the whole file.
 just lint            # this repository's hooks
 just test rust       # render tests/answers/rust.yml and run its `just ci`
 just test-update     # copier update keeps settings, refreshes bases
-just test-all        # every answer set, then the update test
+just test-validators # unsafe answers are refused
+just test-all        # every answer set, then the other tests
 ```
 
 `tests/generate.sh` renders one answer set into a temporary directory and
