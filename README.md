@@ -1,2 +1,156 @@
 # repo-template
-Copier template for new repos: polyglot, thin caller of srobroek/ci-workflows, prek, release-please, Renovate, settings script.
+
+A [Copier](https://copier.readthedocs.io) template for new repositories in the
+`srobroek` accounts and organizations. Copier runs it once at setup and records
+the answers in `.copier-answers.yml`. Later, `copier update` carries template
+changes into the repository.
+
+A rendered repository has:
+
+- Any subset of these languages, each with a working example and a test:
+  - Rust
+  - Python (uv)
+  - TypeScript (pnpm or bun)
+  - Go
+  - shell
+  - Terraform or OpenTofu
+- The lockfiles of the package managers.
+- `mise.toml` with every tool pinned.
+- A `justfile`. Its `just ci` runs the same hooks, checks and tests as CI.
+- prek hooks from remote hook repositories, pinned by tag.
+- Thin GitHub Actions callers of
+  [srobroek/ci-workflows](https://github.com/srobroek/ci-workflows):
+  - `ci.yml`
+  - `nightly.yml`
+  - `release-please.yml`
+  - `pr-title.yml`
+  - `docs.yml`, with a docs site
+- release-please through the release App.
+- The Renovate preset.
+- A license with REUSE data.
+- `scripts/setup-repo.sh` for the GitHub settings.
+- A Beads ledger and, on request, SpecKit.
+
+## Create a repository
+
+```sh
+uvx copier copy --trust gh:srobroek/repo-template my-repo
+cd my-repo
+just setup                              # tools and git hooks
+just ci                                 # hooks, checks and tests
+gh repo create OWNER/my-repo --public --source . --push
+bash scripts/setup-repo.sh --dry-run    # review, then run without --dry-run
+```
+
+`--trust` lets the post-copy task run. The task initializes git, writes the
+lockfiles and runs `bd init`. When you choose SpecKit, it also runs
+`specify init`. When a step's tool is not installed, the task skips the step
+and prints the command to run later.
+
+## Questions
+
+| Question | Choices | Default |
+| --- | --- | --- |
+| `project_name` | lowercase, digits and dashes | none |
+| `github_owner`, `owner_type` | a user account or an organization | `srobroek`, user |
+| `visibility` | public, private | public |
+| `languages` | rust, python, ts, go, shell, terraform (any subset) | none |
+| `ts_package_manager` | pnpm, bun | pnpm |
+| `iac_tool` | OpenTofu, Terraform | OpenTofu |
+| `license` | Apache-2.0, MIT, MPL-2.0, AGPL-3.0-only, GPL-3.0-only | Apache-2.0 |
+| `docs_site` | a MkDocs site on GitHub Pages | no |
+| `beads` | embedded (local Dolt), central (the fleet Dolt server) | embedded |
+| `speckit` | run `specify init` | no |
+
+The `license-picker` skill sets the license policy:
+
+- MPL-2.0 for libraries.
+- AGPL-3.0-only for applications.
+- Apache-2.0 for templates and tooling.
+
+A copyleft license adds `CONTRIBUTING.md` and a CLA through cla-assistant.io.
+
+## CI in a rendered repository
+
+Every workflow starts with the managed-CI header. It calls srobroek/ci-workflows
+at one pinned commit. Until the ci-workflows v1 release, that pin is the
+literal `SHA_PENDING_V1`, and GitHub cannot resolve the calls. A template
+release replaces the pin, and `copier update` carries it into existing
+repositories.
+
+- `ci.yml` runs these jobs on every ready pull request, in the merge queue and
+  nightly:
+  - `lint`: prek, then `just check`
+  - `security`, `supply-chain` and `secrets`
+  - one `test-<language>` job per language
+
+  The required check is `ci-gate / verdict`.
+- In an organization repository, one `select-runner` call per job class routes
+  the lint and test jobs to the self-hosted pool. The routing is best-effort.
+  Rust jobs use the heavy class, and the other jobs use the light class.
+- When the pool has no idle runner, a job uses the fallback. On odd run numbers
+  the fallback is Blacksmith, if the organization variable `BLACKSMITH_ENABLED`
+  is `true`. Otherwise it is `ubuntu-latest`.
+- A personal repository runs on hosted runners only.
+- `nightly.yml` runs the full supply-chain audit, the security scan and the
+  history secret scan. In a public repository it also runs CodeQL and uploads
+  every SARIF result to code scanning.
+- `release-please.yml` runs as the release App, so the release pull request
+  triggers CI. It reads `vars.RELEASE_APP_CLIENT_ID`,
+  `secrets.RELEASE_APP_PRIVATE_KEY` and `vars.RELEASE_APP_BOT_LOGIN`.
+
+## Repository settings
+
+`scripts/setup-repo.sh` applies the GitHub settings with `gh`. You can run it
+again: it changes only what differs. `--dry-run` prints every call without
+making one. The script never prints a secret value. It sets:
+
+- Squash merges only, auto-merge, and branch deletion on merge.
+- Secret scanning, push protection and Dependabot alerts.
+- SHA-pinned actions only.
+- Approval for fork pull requests from outside contributors, in a public
+  repository.
+- In a public repository, a `main` ruleset that requires `ci-gate / verdict`.
+  When an organization owns the repository, the ruleset adds a merge queue.
+- For a copyleft license, the CLA status `license/cla` as a required check.
+  A queued repository does not require it, because cla-assistant.io does not
+  report on merge-group commits.
+- Repository-level copies of the release App variables and secret, through
+  fnox. The script copies them when no organization values reach the
+  repository: a personal account, or a private repository.
+- Pages from GitHub Actions, with a docs site.
+- Links for the steps without an API: the Renovate App and cla-assistant.io.
+
+## Shared configuration
+
+Some tools can extend a base config. For these tools, `.config/ciwf/` holds a
+base that `copier update` keeps in sync: Biome, ruff, gitleaks and
+markdownlint. The root config file extends the base and holds the repository
+settings.
+
+`.editorconfig`, `rustfmt.toml` and `deny.toml` cannot extend a base, so Copier
+syncs the whole file.
+
+## Develop the template
+
+`mise install` provides `just`, `prek` and `uv`. The tests run Copier through
+`uvx`, at the version in `tests/lib.sh`.
+
+```sh
+just lint            # this repository's hooks
+just test rust       # render tests/answers/rust.yml and run its `just ci`
+just test-update     # copier update keeps settings, refreshes bases
+just test-all        # every answer set, then the update test
+```
+
+`tests/generate.sh` renders one answer set into a temporary directory and
+checks:
+
+- the managed-CI header and the default pin
+- the expectations in `tests/expect/<set>.txt`: the settings dry run,
+  `ci.yml` and the rendered files
+- `just --summary` and `just ci`
+- that the staged-secret hook blocks a staged token
+
+The answer sets cover each language alone, plus one render with every
+language.
