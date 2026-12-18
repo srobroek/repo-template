@@ -1,5 +1,6 @@
-// Package {{ project_name | replace('-', '') }} is the Go code of {{ project_name }}.
-package {{ project_name | replace('-', '') }}
+{% import "includes/ctx.jinja" as ctx with context -%}
+// Package {{ ctx.go_package }} is the Go code of {{ project_name }}.
+package {{ ctx.go_package }}
 
 import "fmt"
 

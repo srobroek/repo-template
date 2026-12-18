@@ -19,11 +19,19 @@ project_description:
   type: str
   help: One-line description
   default: ""
+  validator: >-
+    {% if project_description | regex_search('[\\x00-\\x1f\\x7f]') %}
+    Use one line of text without tabs or other control characters.
+    {% endif %}
 
 github_owner:
   type: str
   help: GitHub owner (user or organization)
   default: srobroek
+  validator: >-
+    {% if not (github_owner | regex_search('^[A-Za-z0-9-]{1,39}$')) %}
+    Use a GitHub account name: letters, digits and single dashes.
+    {% endif %}
 
 owner_type:
   type: str
@@ -80,6 +88,11 @@ python_package:
   validator: >-
     {% if not (python_package | regex_search('^[a-z][a-z0-9_]*$')) %}
     Use lowercase letters, digits and underscores, starting with a letter.
+    {% elif python_package in ['and', 'as', 'assert', 'async', 'await', 'break',
+    'class', 'continue', 'def', 'del', 'elif', 'else', 'except', 'finally',
+    'for', 'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'nonlocal',
+    'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield'] %}
+    {{ python_package }} is a Python keyword.
     {% endif %}
 
 license:
@@ -97,6 +110,10 @@ copyright_holder:
   type: str
   help: Copyright holder
   default: Sjors Robroek
+  validator: >-
+    {% if copyright_holder | regex_search('[\\x00-\\x1f\\x7f]') %}
+    Use one line of text without tabs or other control characters.
+    {% endif %}
 
 code_owner:
   type: str
@@ -107,6 +124,18 @@ code_owner:
   validator: >-
     {% if not (code_owner | regex_search('^@[\\w-]+(/[\\w.-]+)?$')) %}
     Use @user or @org/team.
+    {% endif %}
+
+security_contact:
+  type: str
+  help: >-
+    Private security contact (an email address), listed in SECURITY.md next to
+    GitHub's private vulnerability reporting; empty for none
+  default: ""
+  validator: >-
+    {% if security_contact and not
+    (security_contact | regex_search('^[^@\\s]+@[^@\\s]+$')) %}
+    Use an email address, or leave it empty.
     {% endif %}
 
 docs_site:
