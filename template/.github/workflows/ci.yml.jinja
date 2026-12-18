@@ -30,7 +30,7 @@
   'python': {
     'id': 'uv',
     'comment': 'uv downloads and builds, keyed on uv.lock.',
-    'script': 'echo "path=$(uv cache dir)"\necho "prefix=uv-$RUNNER_OS-$RUNNER_ARCH-py$(python -c \'import platform; print(platform.python_version())\')"',
+    'script': 'echo "path=$(uv cache dir)"\necho "prefix=uv-$RUNNER_OS-$RUNNER_ARCH-uv$(uv self version --short)-py$(python -c \'import platform; print(platform.python_version())\')"',
     'files': "'uv.lock'",
   },
   'ts': {
@@ -59,19 +59,22 @@
   'docs': {
     'id': 'uv',
     'comment': 'uv downloads for uvx mkdocs, keyed on the justfile (it pins mkdocs-material).',
-    'script': 'echo "path=$(uv cache dir)"\necho "prefix=uv-docs-$RUNNER_OS-$RUNNER_ARCH"',
+    'script': 'echo "path=$(uv cache dir)"\necho "prefix=uv-docs-$RUNNER_OS-$RUNNER_ARCH-uv$(uv self version --short)"',
     'files': "'justfile'",
   },
 } %}
 {#- Changed paths that select each planned job on a pull request. A change to
-    the tool pins, the recipes or this workflow selects every job. -#}
+    the tool pins, the recipes or this workflow selects every job. Each
+    language also takes the directories its tests read data from (src/,
+    tests/, testdata/, snapshots), so a fixture change runs the tests.
+    tests/plan_paths.py checks these filters against sample paths. -#}
 {%- set filters = {
-  'test-rust': ['**/*.rs', '**/Cargo.toml', 'Cargo.lock', '.cargo/**', 'rust-toolchain*'],
-  'test-python': ['**/*.py', '**/*.pyi', 'pyproject.toml', 'uv.lock'],
-  'test-ts': ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.mjs', '**/*.cjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'bun.lock', 'bunfig.toml', 'tsconfig*.json', '.npmrc'],
-  'test-go': ['**/*.go', 'go.mod', 'go.sum'],
-  'test-shell': ['**/*.sh', '**/*.bash', '**/*.bats', 'scripts/**'],
-  'test-terraform': ['**/*.tf', '**/*.tfvars', '**/*.tftest.hcl', '**/.terraform.lock.hcl'],
+  'test-rust': ['**/*.rs', '**/Cargo.toml', 'Cargo.lock', '.cargo/**', 'rust-toolchain*', 'src/**', 'tests/**', 'benches/**', 'examples/**'],
+  'test-python': ['**/*.py', '**/*.pyi', 'pyproject.toml', 'uv.lock', 'src/**', 'tests/**'],
+  'test-ts': ['**/*.ts', '**/*.tsx', '**/*.js', '**/*.mjs', '**/*.cjs', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'bun.lock', 'bunfig.toml', 'tsconfig*.json', '.npmrc', 'src/**', 'tests/**', '**/__snapshots__/**'],
+  'test-go': ['**/*.go', 'go.mod', 'go.sum', '**/testdata/**'],
+  'test-shell': ['**/*.sh', '**/*.bash', '**/*.bats', 'scripts/**', 'tests/shell/**'],
+  'test-terraform': ['infra/**', '**/*.tf', '**/*.tofu', '**/*.tfvars', '**/*.tftest.hcl', '**/*.tofutest.hcl', '**/.terraform.lock.hcl'],
   'docs': ['docs/**', 'mkdocs.yml'],
 } %}
 {#- Pool routing (organization repositories only; a personal account has no
@@ -250,11 +253,15 @@ jobs:
         env:
           EVENT: {% raw %}${{ github.event_name }}{% endraw %}
           CHANGES: {% raw %}${{ steps.filter.outputs.changes || '[]' }}{% endraw %}
+          # The pull request files API lists at most 3000 files; a larger
+          # pull request selects every job.
+          FILES: {% raw %}${{ github.event.pull_request.changed_files || 0 }}{% endraw %}
         run: |
           plan=$(jq -nc --arg event "$EVENT" --argjson changes "$CHANGES" \
+            --argjson files "$FILES" \
             --argjson always '{{ always_jobs | tojson }}' \
             --argjson planned '{{ ns.planned | tojson }}' '
-            ($event != "pull_request" or ($changes | index("all") != null)) as $all
+            ($event != "pull_request" or $files >= 3000 or ($changes | index("all") != null)) as $all
             | [($always[] | {key: ., value: true}),
                ($planned[] | {key: ., value: ($all or (. as $j | $changes | index($j) != null))})]
             | from_entries')
@@ -347,6 +354,8 @@ jobs:
       # sccache for the compiler, rust-cache for target/ and the registry.
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 {{- if_hosted(job) }}
+        with:
+          version: v0.21.0 # the sccache pin in mise.toml
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 {{- if_hosted(job) }}
         with:

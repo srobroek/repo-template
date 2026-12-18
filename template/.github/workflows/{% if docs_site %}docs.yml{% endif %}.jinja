@@ -37,7 +37,7 @@ jobs:
         run: |
           {
             echo "path=$(uv cache dir)"
-            echo "prefix=uv-docs-$RUNNER_OS-$RUNNER_ARCH"
+            echo "prefix=uv-docs-$RUNNER_OS-$RUNNER_ARCH-uv$(uv self version --short)"
           } >>"$GITHUB_OUTPUT"
       - id: uv
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

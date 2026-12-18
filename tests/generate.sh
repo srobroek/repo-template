@@ -132,6 +132,11 @@ if grep -q '^  changes:' <<<"$ci"; then
     grep -vx changes | jq -Rsc 'split("\n") | map(select(. != "")) | sort')
   [ "$planned" = "$gated" ] || fail "plan keys $planned differ from the gated jobs $gated"
 fi
+python3 "$root/tests/plan_paths.py" .github/workflows/ci.yml || fail "a planner path filter selects the wrong jobs"
+if grep -q '^sccache = ' mise.toml; then
+  pin=$(sed -n 's/^sccache = "\(.*\)"$/\1/p' mise.toml)
+  grep -qE "^ *version: v$pin( |$)" .github/workflows/ci.yml || fail "ci.yml's sccache-action does not install sccache $pin (mise.toml)"
+fi
 
 log "setup-repo.sh against a stub gh"
 # A refused setting must not stop the run, and a rerun must update the

@@ -9,8 +9,9 @@
 # Caches: runs on main (push, the weekly run, a manual run) save them; pull
 # requests only restore, so a change under review never writes an entry that
 # main restores. Each answer set has its own cache of the rendered
-# repository's tools and downloads, saved at most once per pin set and week
-# (0.35 to 0.9 GB compressed per set, about 4 GB for the 7 sets). GitHub
+# repository's tools and downloads, saved at most once per week and set of
+# pins and manifests (0.35 to 0.9 GB compressed per set, about 4 GB for the
+# 7 sets). GitHub
 # keeps 10 GB per repository: it evicts the least recently used entries past
 # that, and any entry unused for 7 days. `gh cache list` shows the entries,
 # and `gh cache delete` removes a stale one.
@@ -84,11 +85,11 @@ jobs:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       # What the rendered repository downloads: its mise tools (Rust through
       # rustup), the hook environments, and the uv, cargo, sccache, Go, pnpm
-      # and bun caches. The key holds the tool and hook pins, then the ISO
-      # week: main saves an entry at most once per pin set and week (0.35 to
-      # 0.9 GB). A run whose key misses restores the newest entry of the same
-      # pins. Within a week, downloads that a template change adds are not
-      # saved until the next week's entry.
+      # and bun caches. The key holds the tool and hook pins, the answer set
+      # and the manifests that produce its lockfiles, then the ISO week: main
+      # saves an entry at most once per pins, manifests and week (0.35 to
+      # 0.9 GB). A run whose key misses restores the newest entry with the
+      # most parts in common.
       - id: week
         run: echo "week=$(date -u +%G-W%V)" >>"$GITHUB_OUTPUT"
       - id: gen
@@ -108,8 +109,9 @@ jobs:
             ~/.cache/golangci-lint
             ~/.local/share/pnpm/store
             ~/.bun/install/cache
-          key: gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ steps.week.outputs.week }}
+          key: gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ hashFiles(format('tests/answers/{0}.yml', matrix.set), 'template/**/*Cargo.toml*', 'template/**/*pyproject.toml*', 'template/**/*package.json*', 'template/**/*go.mod*', 'template/infra/**') }}-${{ steps.week.outputs.week }}
           restore-keys: |
+            gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ hashFiles(format('tests/answers/{0}.yml', matrix.set), 'template/**/*Cargo.toml*', 'template/**/*pyproject.toml*', 'template/**/*package.json*', 'template/**/*go.mod*', 'template/infra/**') }}-
             gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-
             gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-
       # A fixed path, so sccache's entries for the rendered crate hit on the
@@ -147,13 +149,15 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
-      # uv downloads for copier (pinned in tests/lib.sh).
+      # uv downloads for copier, keyed on the uv pin (mise.toml) and the
+      # copier pin (tests/lib.sh).
       - id: uv
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/uv
-          key: uv-copier-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/lib.sh') }}
+          key: uv-copier-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml') }}-${{ hashFiles('tests/lib.sh') }}
           restore-keys: |
+            uv-copier-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml') }}-
             uv-copier-${{ runner.os }}-${{ runner.arch }}-
       - run: just test-update test-validators
       - if: ${{ github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true' }}

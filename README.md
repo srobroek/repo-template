@@ -211,6 +211,8 @@ checks:
 - that every cache write needs a trusted run
 - that no file sets a cargo target directory
 - that the `changes` plan names the same jobs that `ci-gate` checks
+- that the planner's path filters select the right jobs for sample paths
+  (`tests/plan_paths.py`)
 - `just --summary` and `just ci`
 - that the staged-secret hook blocks a staged token
 - the settings script against a stub `gh`: it continues after a refused
@@ -226,7 +228,7 @@ holds what the rendered repository downloads:
 - the hook environments
 - the uv, cargo, sccache, Go, pnpm and bun caches
 
-Runs on `main` save an entry at most once per week and set of tool and hook
-pins. Pull requests restore it. The `generate`
+Runs on `main` save an entry at most once per week and set of tool pins,
+hook pins and manifests. Pull requests restore it. The `generate`
 job renders into a fixed path, so sccache finds the entries of the rendered
 crate.
