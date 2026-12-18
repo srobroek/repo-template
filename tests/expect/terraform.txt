@@ -15,4 +15,4 @@ file+infra/main.tf
 has:SECURITY.md:only its collaborators can read its issues
 # Caching (repo-template caching pass).
 ci+TF_PLUGIN_CACHE_DIR
-ci-SCCACHE
+ci-RUSTC_WRAPPER

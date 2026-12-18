@@ -7,8 +7,9 @@
 # fingerprints and locks. sccache (RUSTC_WRAPPER in mise.toml) is the cache
 # that is safe to share across repositories.
 #
-# CI sets CARGO_INCREMENTAL=0 and CARGO_TERM_COLOR=always itself; locally,
-# incremental builds stay on.
+# CI sets CARGO_INCREMENTAL=0 and CARGO_TERM_COLOR=always itself. Locally,
+# incremental builds stay on, so sccache caches the dependencies and cargo's
+# incremental cache covers the workspace crates.
 
 [net]
 # Retry a failed download (crates.io, git) instead of failing the build.
