@@ -1,0 +1,14 @@
+---
+# TypeScript (pnpm) and Python, private, organization-owned, central Beads.
+project_name: demo-ts-py
+project_description: TypeScript and Python private repository
+github_owner: example-org
+owner_type: organization
+visibility: private
+languages: [python, ts]
+ts_package_manager: pnpm
+python_package: demo_ts_py
+license: Apache-2.0
+docs_site: false
+beads: central
+speckit: false

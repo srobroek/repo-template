@@ -1,0 +1,20 @@
+{
+  "name": "{{ project_name }}",
+  "version": "0.1.0",
+  "description": "{{ project_description }}",
+  "license": "{{ license }}",
+  "private": true,
+  "type": "module",
+{%- if ts_package_manager == 'pnpm' %}
+  "packageManager": "pnpm@10.34.10",
+  "devDependencies": {
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+{%- else %}
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "7.1.2"
+  }
+{%- endif %}
+}

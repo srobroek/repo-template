@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Prints the greeting for $1. Source it for the function, or run it.
+set -euo pipefail
+
+greeting() {
+  printf 'Hello, %s!\n' "$1"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  greeting "${1:?usage: greeting.sh <name>}"
+fi

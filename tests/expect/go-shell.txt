@@ -1,0 +1,6 @@
++"type": "merge_queue"
++"strict_required_status_checks_policy": false
+-license/cla
++Secrets and variables: the organization provides them
+-would copy
++repos/example-org/demo-go-sh/pages

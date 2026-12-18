@@ -1,0 +1,12 @@
+---
+# Go and shell, public, organization-owned (merge queue), docs site on Pages.
+project_name: demo-go-sh
+project_description: Go and shell repository with a docs site
+github_owner: example-org
+owner_type: organization
+visibility: public
+languages: [go, shell]
+license: MIT
+docs_site: true
+beads: embedded
+speckit: false

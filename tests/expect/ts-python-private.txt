@@ -1,0 +1,8 @@
++Ruleset: skipped
+-repos/example-org/demo-ts-py/rulesets
++would copy variable RELEASE_APP_CLIENT_ID
++would copy variable RELEASE_APP_BOT_LOGIN
++would copy secret RELEASE_APP_PRIVATE_KEY
++would copy secret RUNNER_SELECT_APP_KEY
+-fork-pr-contributor-approval
+-cla-assistant.io

@@ -1,0 +1,9 @@
+package {{ project_name | replace('-', '') }}
+
+import "testing"
+
+func TestGreetingGreetsByName(t *testing.T) {
+	if got, want := Greeting("world"), "Hello, world!"; got != want {
+		t.Fatalf("Greeting(%q) = %q, want %q", "world", got, want)
+	}
+}

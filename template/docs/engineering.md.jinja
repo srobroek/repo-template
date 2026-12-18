@@ -1,0 +1,96 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+# Engineering notes
+
+The one engineering document of this repository. Keep it current: a change to
+the stack (a dependency, a toolchain bump, a new module or tool, or a
+departure from a standard) updates this file in the same PR.
+
+## Stack
+
+| Area | Choice | Pinned in |
+| --- | --- | --- |
+| Tools | mise | `mise.toml` |
+| Task runner | just | `justfile` |
+| Git hooks | prek | `.pre-commit-config.yaml` |
+{%- if ctx.rust %}
+| Rust | stable toolchain through mise, edition 2024 | `mise.toml`, `Cargo.toml` |
+{%- endif %}
+{%- if ctx.python %}
+| Python | uv, hatchling, pytest, pyright, ruff | `mise.toml`, `pyproject.toml`, `uv.lock` |
+{%- endif %}
+{%- if ctx.ts %}
+| TypeScript | {{ ts_package_manager }}, {{ 'vitest' if ctx.pnpm else 'bun test' }}, Biome | `mise.toml`, `package.json` |
+{%- endif %}
+{%- if ctx.go %}
+| Go | go, golangci-lint | `mise.toml`, `go.mod` |
+{%- endif %}
+{%- if ctx.shell %}
+| Shell | bash, shellcheck, shfmt, bats | `mise.toml` |
+{%- endif %}
+{%- if ctx.terraform %}
+| Infrastructure | {{ 'OpenTofu' if ctx.tf == 'tofu' else 'Terraform' }} | `mise.toml`, `infra/versions.tf` |
+{%- endif %}
+{%- if docs_site %}
+| Docs site | mkdocs-material through uvx, on GitHub Pages | `justfile` |
+{%- endif %}
+| CI | thin callers of srobroek/ci-workflows | `.github/workflows/` |
+| Releases | release-please through the org release App | `release-please-config.json` |
+| Dependencies | Renovate, shared preset | `renovate.json` |
+| Licence data | REUSE | `REUSE.toml`, `LICENSES/` |
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+{%- if ctx.rust or ctx.ts or ctx.python %}
+| `src/` | {{ ([('the Rust crate' if ctx.rust else ''), ('the TypeScript sources' if ctx.ts else ''), ('the Python package' if ctx.python else '')] | select | join(', ')) }} |
+{%- endif %}
+{%- if ctx.python %}
+| `tests/` | pytest suites |
+{%- endif %}
+{%- if ctx.go %}
+| `*.go` | the Go package (module root) |
+{%- endif %}
+{%- if ctx.shell %}
+| `scripts/`, `tests/shell/` | shell scripts and their bats tests |
+{%- endif %}
+{%- if ctx.terraform %}
+| `infra/` | the {{ 'OpenTofu' if ctx.tf == 'tofu' else 'Terraform' }} root module and its `tests/` |
+{%- endif %}
+| `scripts/setup-repo.sh` | applies the GitHub repository settings |
+| `.config/ciwf/` | tool config bases, synced by `copier update` |
+
+## Build, lint and test
+
+| Command | What it does |
+| --- | --- |
+| `just setup` | installs the pinned tools and the git hooks |
+| `just lint` | every prek hook on every file |
+| `just check` | project-wide checks (compilers, type checkers); CI's shared lint runs it |
+| `just test` | every test suite |
+| `just ci` | `lint`, `check` and `test` |
+
+## CI
+
+- `ci.yml`: the `changes` planner, the shared lint, security, supply-chain
+  and secrets workflows, this repository's test jobs, and `ci-gate`.
+  `ci-gate / verdict` is the only required check.
+- `nightly.yml`: the full supply-chain audit, the security scan and the
+  history secret scan{{ ', plus CodeQL and the SARIF upload' if ctx.public else '' }}.
+- `release-please.yml`: the release PR, stable releases and release
+  candidates (`release:rc` label).
+- `pr-title.yml`: the Conventional Commit title check.
+{%- if docs_site %}
+- `docs.yml`: builds the site from main and deploys it to Pages.
+{%- endif %}
+{%- if not ctx.rulesets %}
+
+This is a private repository. On GitHub Free it has no rulesets, so nothing
+blocks a merge on a red `ci-gate`: check the PR's checks before you merge.
+{%- endif %}
+
+## Standards and departures
+
+- Releases: {% if ctx.python %}the Python version is dynamic (hatchling reads
+  `__version__`), so a release PR leaves `uv.lock` unchanged.{% else %}release-please bumps the version files.{% endif %}
+- No departures recorded yet.

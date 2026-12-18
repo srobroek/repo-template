@@ -1,0 +1,17 @@
+# cargo-deny (the shared supply-chain.yml runs `cargo deny check`).
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+
+[licenses]
+version = 2
+allow = {{ ([license, "Apache-2.0", "MIT", "MPL-2.0", "Unicode-3.0"] | unique | list) | tojson }}
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

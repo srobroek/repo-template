@@ -1,0 +1,291 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+#!/usr/bin/env bash
+# Applies the GitHub settings of {{ ctx.repo }} with gh. Idempotent: run it
+# again after a change, or after `copier update`.
+#
+#   bash scripts/setup-repo.sh --dry-run   # print every change, call nothing
+#   bash scripts/setup-repo.sh             # apply
+#
+# It never prints a secret value. Secrets and variables that must live on the
+# repository are copied from 1Password through fnox; without fnox it prints the
+# commands for you to run.
+set -euo pipefail
+
+# ---- answers from copier (.copier-answers.yml) ----
+REPO="{{ ctx.repo }}"
+# user | organization
+OWNER_TYPE="{{ owner_type }}"
+# public | private
+VISIBILITY="{{ visibility }}"
+# Private repositories on GitHub Free have no rulesets.
+RULESETS={{ 'true' if ctx.rulesets else 'false' }}
+# GitHub offers a merge queue only on public, organization-owned repositories.
+MERGE_QUEUE={{ 'true' if ctx.merge_queue else 'false' }}
+# No organization secrets or variables reach this repository.
+REPO_LEVEL_SECRETS={{ 'true' if ctx.repo_level_secrets else 'false' }}
+# {{ license }}: copyleft licences need a CLA.
+COPYLEFT={{ 'true' if ctx.copyleft else 'false' }}
+DOCS_SITE={{ 'true' if docs_site else 'false' }}
+{% raw %}
+# The required status check of ci.yml (caller job / called job).
+GATE_CONTEXT="ci-gate / verdict"
+# cla-assistant.io sets this status on every pull request.
+CLA_CONTEXT="license/cla"
+
+DRY_RUN=false
+
+usage() {
+  cat <<'EOF'
+Usage: bash scripts/setup-repo.sh [--dry-run] [--repo OWNER/NAME]
+
+  --dry-run   print every API call and body; make no call
+  --repo      override the repository (default from .copier-answers.yml)
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY_RUN=true ;;
+    --repo)
+      REPO="${2:?--repo needs OWNER/NAME}"
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+say() { printf '\n==> %s\n' "$*"; }
+note() { printf '    %s\n' "$*"; }
+warn() { printf '    warning: %s\n' "$*" >&2; }
+
+# api METHOD PATH [BODY]: one REST call. BODY is JSON; in a dry run it is printed.
+api() {
+  local method=$1 path=$2 body=${3:-}
+  if [ "$DRY_RUN" = true ]; then
+    note "gh api --method $method $path"
+    if [ -n "$body" ]; then printf '%s\n' "$body" | sed 's/^/      /'; fi
+    return 0
+  fi
+  if [ -n "$body" ]; then
+    printf '%s' "$body" | gh api --method "$method" "$path" --input - >/dev/null
+  else
+    gh api --method "$method" "$path" >/dev/null
+  fi
+}
+
+# try_api: like api, but a refusal (a plan without the feature) is a warning.
+try_api() {
+  if ! api "$@"; then
+    warn "$1 $2 was refused; the plan may not offer it. Continuing."
+  fi
+}
+
+preflight() {
+  say "Repository $REPO ($OWNER_TYPE, $VISIBILITY)"
+  if [ "$DRY_RUN" = true ]; then
+    note "dry run: no API calls"
+    return 0
+  fi
+  command -v gh >/dev/null || {
+    echo "gh is not installed; install it with mise (mise use -g gh)" >&2
+    exit 1
+  }
+  gh auth status >/dev/null 2>&1 || {
+    echo "gh is not logged in; run: gh auth login" >&2
+    exit 1
+  }
+  gh api "repos/$REPO" --jq .full_name >/dev/null 2>&1 || {
+    echo "$REPO does not exist or is not visible to you. Create it first:" >&2
+    echo "  gh repo create $REPO --$VISIBILITY --source . --push" >&2
+    exit 1
+  }
+}
+
+merge_settings() {
+  say "Merges: squash only, PR title as the subject, auto-merge, delete merged branches"
+  api PATCH "repos/$REPO" '{
+  "allow_squash_merge": true,
+  "allow_merge_commit": false,
+  "allow_rebase_merge": false,
+  "allow_auto_merge": true,
+  "allow_update_branch": true,
+  "delete_branch_on_merge": true,
+  "squash_merge_commit_title": "PR_TITLE",
+  "squash_merge_commit_message": "COMMIT_MESSAGES"
+}'
+}
+
+security_settings() {
+  say "Secret scanning, push protection and Dependabot alerts"
+  try_api PATCH "repos/$REPO" '{
+  "security_and_analysis": {
+    "secret_scanning": { "status": "enabled" },
+    "secret_scanning_push_protection": { "status": "enabled" }
+  }
+}'
+  try_api PUT "repos/$REPO/vulnerability-alerts"
+}
+
+actions_settings() {
+  say "Actions: SHA-pinned actions only, read-only GITHUB_TOKEN by default"
+  api PUT "repos/$REPO/actions/permissions" '{
+  "enabled": true,
+  "allowed_actions": "all",
+  "sha_pinning_required": true
+}'
+  api PUT "repos/$REPO/actions/permissions/workflow" '{
+  "default_workflow_permissions": "read",
+  "can_approve_pull_request_reviews": false
+}'
+  if [ "$VISIBILITY" = public ]; then
+    say "Actions: fork pull requests from every outside contributor wait for approval"
+    api PUT "repos/$REPO/actions/permissions/fork-pr-contributor-approval" '{
+  "approval_policy": "all_external_contributors"
+}'
+  else
+    say "Actions: fork pull requests"
+    note "private repository: workflows do not run on fork pull requests unless you allow it; nothing to set"
+  fi
+}
+
+ruleset_body() {
+  local checks strict queue=""
+  checks="{ \"context\": \"$GATE_CONTEXT\" }"
+  if [ "$COPYLEFT" = true ]; then checks="$checks, { \"context\": \"$CLA_CONTEXT\" }"; fi
+  if [ "$MERGE_QUEUE" = true ]; then
+    # The queue tests each group against the latest main, so a strict policy
+    # would only force rebases.
+    strict=false
+    queue=',
+    { "type": "merge_queue", "parameters": {
+      "merge_method": "SQUASH", "grouping_strategy": "ALLGREEN",
+      "max_entries_to_build": 5, "max_entries_to_merge": 5,
+      "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 0,
+      "check_response_timeout_minutes": 60 } }'
+  else
+    strict=true
+  fi
+  cat <<EOF
+{
+  "name": "main",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
+  "bypass_actors": [],
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    { "type": "pull_request", "parameters": {
+      "required_approving_review_count": 0, "dismiss_stale_reviews_on_push": true,
+      "require_code_owner_review": false, "require_last_push_approval": false,
+      "required_review_thread_resolution": true, "allowed_merge_methods": ["squash"] } },
+    { "type": "required_status_checks", "parameters": {
+      "strict_required_status_checks_policy": $strict,
+      "required_status_checks": [$checks] } }$queue
+  ]
+}
+EOF
+}
+
+ruleset() {
+  if [ "$RULESETS" != true ]; then
+    say "Ruleset: skipped"
+    note "private repositories on GitHub Free have no rulesets, so $GATE_CONTEXT is a signal only"
+    return 0
+  fi
+  local id=""
+  say "Ruleset 'main': require $GATE_CONTEXT$([ "$COPYLEFT" = true ] && printf ' and %s' "$CLA_CONTEXT")$([ "$MERGE_QUEUE" = true ] && printf ', merge queue')"
+  if [ "$DRY_RUN" != true ]; then
+    id=$(gh api "repos/$REPO/rulesets" --jq '.[] | select(.name == "main" and .target == "branch") | .id' | head -n 1)
+  fi
+  if [ -n "$id" ]; then
+    api PUT "repos/$REPO/rulesets/$id" "$(ruleset_body)"
+  else
+    api POST "repos/$REPO/rulesets" "$(ruleset_body)"
+  fi
+}
+
+# copy_from_fnox KIND NAME: copy one secret or variable from fnox to the repo.
+# The value goes from fnox's environment to gh's stdin and is never printed.
+copy_from_fnox() {
+  local kind=$1 name=$2
+  if [ "$DRY_RUN" = true ]; then
+    note "would copy $kind $name from fnox to $REPO"
+    return 0
+  fi
+  # shellcheck disable=SC2016 # expanded by the inner bash, inside fnox exec
+  if command -v fnox >/dev/null &&
+    fnox exec -- bash -c 'test -n "${!1:-}"' _ "$name" 2>/dev/null; then
+    # shellcheck disable=SC2016
+    fnox exec -- bash -c 'printf %s "${!1}" | gh "$2" set "$1" --repo "$3"' _ "$name" "$kind" "$REPO"
+    note "$kind $name copied"
+  else
+    warn "fnox cannot provide $name. Run one of these yourself:"
+    note "fnox exec -- bash -c 'printf %s \"\$$name\" | gh $kind set $name --repo $REPO'"
+    note "gh $kind set $name --repo $REPO   # paste the value at the prompt"
+  fi
+}
+
+repo_level_secrets() {
+  if [ "$REPO_LEVEL_SECRETS" != true ]; then
+    say "Secrets and variables: the organization provides them"
+    return 0
+  fi
+  say "Secrets and variables at repository level (no organization values reach this repo)"
+  copy_from_fnox variable RELEASE_APP_CLIENT_ID
+  copy_from_fnox variable RELEASE_APP_BOT_LOGIN
+  copy_from_fnox secret RELEASE_APP_PRIVATE_KEY
+  if [ "$OWNER_TYPE" = organization ]; then
+    copy_from_fnox secret RUNNER_SELECT_APP_KEY
+  fi
+}
+
+renovate() {
+  say "Renovate"
+  note "the GitHub App cannot be installed through the API. Install it for $REPO:"
+  note "https://github.com/apps/renovate/installations/new"
+}
+
+pages() {
+  if [ "$DOCS_SITE" != true ]; then return 0; fi
+  say "Pages: deploy from GitHub Actions"
+  local exists=false
+  if [ "$DRY_RUN" != true ] && gh api "repos/$REPO/pages" >/dev/null 2>&1; then exists=true; fi
+  if [ "$exists" = true ]; then
+    try_api PUT "repos/$REPO/pages" '{ "build_type": "workflow" }'
+  else
+    try_api POST "repos/$REPO/pages" '{ "build_type": "workflow" }'
+  fi
+}
+
+cla() {
+  if [ "$COPYLEFT" != true ]; then return 0; fi
+  say "CLA through cla-assistant.io (sets $CLA_CONTEXT; it has no API for linking)"
+  if [ "$OWNER_TYPE" = organization ]; then
+    note "link the organization once; it then covers every new repository:"
+  else
+    note "a user account has no organization webhook, so link this repository:"
+  fi
+  note "https://cla-assistant.io/ (sign in, Configure CLA, choose ${REPO%%/*} or $REPO)"
+  note "allow-list the bots: renovate[bot], dependabot[bot] and the release App's bot"
+}
+
+preflight
+merge_settings
+security_settings
+actions_settings
+ruleset
+repo_level_secrets
+renovate
+pages
+cla
+if [ "$DRY_RUN" = true ]; then say "Dry run done: nothing changed"; else say "Done"; fi
+{%- endraw %}

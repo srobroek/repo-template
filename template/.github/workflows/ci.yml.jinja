@@ -1,0 +1,259 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# The repository keeps the `changes` planner, its own test jobs and `ci-gate`;
+# lint, security, supply chain and secrets are shared workflows. The required
+# status check is "ci-gate / verdict".
+{%- set groups = {
+  'ci': ['.github/workflows/**', '.github/actions/**', 'justfile', '.pre-commit-config.yaml', 'mise.toml', '.config/ciwf/**'],
+  'rust': ['**/*.rs', '**/Cargo.toml', '**/Cargo.lock', 'deny.toml'],
+  'python': ['**/*.py', '**/*.pyi', '**/pyproject.toml', '**/uv.lock'],
+  'ts': ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}', '**/package.json', '**/pnpm-lock.yaml', '**/pnpm-workspace.yaml', '**/bun.lock', '**/tsconfig*.json', 'biome.json'],
+  'go': ['**/*.go', '**/go.mod', '**/go.sum', '.golangci.yml'],
+  'shell': ['**/*.sh', '**/*.bats'],
+  'terraform': ['**/*.tf', '**/*.tofu', '**/*.tftest.hcl', '**/.terraform.lock.hcl'],
+  'docs': ['**/*.md', 'docs/**', 'mkdocs.yml'],
+} %}
+{%- set deps = {
+  'rust': ['**/Cargo.toml', '**/Cargo.lock', 'deny.toml'],
+  'python': ['**/pyproject.toml', '**/uv.lock'],
+  'ts': ['**/package.json', '**/pnpm-lock.yaml', '**/pnpm-workspace.yaml', '**/bun.lock'],
+  'go': ['**/go.mod', '**/go.sum'],
+  'terraform': ['**/.terraform.lock.hcl'],
+} %}
+{%- set ns = namespace(active=['ci'], deps=['**/osv-scanner.toml'], jobs=['lint', 'security', 'supply-chain', 'secrets']) %}
+{%- for l in ctx.test_languages %}{% set ns.active = ns.active + [l] %}{% set ns.jobs = ns.jobs + ['test-' ~ l] %}{% if l in deps %}{% set ns.deps = ns.deps + deps[l] %}{% endif %}{% endfor %}
+{%- set ns.active = ns.active + ['docs'] %}
+{%- if docs_site %}{% set ns.jobs = ns.jobs + ['docs'] %}{% endif %}
+{%- set ns.all = [] %}
+{%- for g in ns.active %}{% set ns.all = ns.all + groups[g] %}{% endfor %}
+{%- set ns.all = (ns.all + ns.deps) | unique | list %}
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+{%- if ctx.merge_queue %}
+  merge_group:
+    types: [checks_requested]
+{%- endif %}
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+{%- raw %}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+{%- endraw %}
+
+jobs:
+  # Classifies the change. Its plan has one boolean per gated job.
+  changes:
+    if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter lists PR files through the API
+    outputs:
+      plan: {% raw %}${{ steps.plan.outputs.plan }}{% endraw %}
+    steps:
+{%- if ctx.merge_queue %}
+      - name: Checkout (merge group only; paths-filter diffs with git)
+        if: {% raw %}${{ github.event_name == 'merge_group' }}{% endraw %}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+{%- endif %}
+      - id: filter
+        if: {% raw %}${{ github.event_name == 'pull_request' }}{% endraw %}
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            deps:
+{%- for p in ns.deps %}
+              - '{{ p }}'
+{%- endfor %}
+{%- for g in ns.active %}
+            {{ g }}:
+{%- for p in groups[g] %}
+              - '{{ p }}'
+{%- endfor %}
+{%- endfor %}
+      # A file no group names selects every job.
+      - id: unclassified
+        if: {% raw %}${{ github.event_name == 'pull_request' }}{% endraw %}
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: |
+            unclassified:
+              - '**'
+{%- for p in ns.all %}
+              - '!{{ p }}'
+{%- endfor %}
+      - id: plan
+        env:
+{%- raw %}
+          EVENT: ${{ github.event_name }}
+          FILTER: ${{ toJSON(steps.filter.outputs) }}
+          UNCLASSIFIED: ${{ steps.unclassified.outputs.unclassified }}
+          # The PR files API returns at most 3,000 files.
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+{%- endraw %}
+        run: |
+          set -euo pipefail
+          f() { jq -r --arg k "$1" '.[$k] // "false"' <<<"$FILTER"; }
+          all=false
+          supply=false
+          if [ "$EVENT" = pull_request ]; then
+            case "${CHANGED_FILES:-}" in
+              '' | *[!0-9]*) all=true ;;
+              *) [ "$CHANGED_FILES" -lt 3000 ] || all=true ;;
+            esac
+            if [ "$(f ci)" = true ] || [ "${UNCLASSIFIED:-false}" = true ]; then all=true; fi
+            if [ "$all" = true ] || [ "$(f deps)" = true ]; then supply=true; fi
+          else
+            # merge_group, push and workflow_dispatch test everything.
+            # supply-chain.yml refuses merge_group; nightly.yml runs it in full.
+            all=true
+          fi
+          sel() { if [ "$all" = true ] || [ "$(f "$1")" = true ]; then echo true; else echo false; fi; }
+          plan=$(jq -cn \
+            --argjson supply "$supply" \
+{%- for l in ctx.test_languages %}
+            --argjson {{ l }} "$(sel {{ l }})" \
+{%- endfor %}
+{%- if docs_site %}
+            --argjson docs "$(sel docs)" \
+{%- endif %}
+            '{lint: true, security: true, secrets: true, "supply-chain": $supply
+{%- for l in ctx.test_languages %}, "test-{{ l }}": ${{ l }}{% endfor %}
+{%- if docs_site %}, docs: $docs{% endif %}}')
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+          { echo "### CI plan ($EVENT)"; echo '```json'; jq . <<<"$plan"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+{%- if ctx.is_org %}
+
+  # Picks the org's self-hosted pool for `lint` when a runner is idle.
+  select-runner:
+    if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
+    permissions: {}
+    uses: {{ ctx.uses('select-runner') }}
+    with:
+      labels: pool-x86
+    secrets:
+      app-private-key: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
+{%- endif %}
+
+  lint:
+    needs: [changes{% if ctx.is_org %}, select-runner{% endif %}]
+    if: {% raw %}${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.plan).lint }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('lint') }}
+    with:
+      languages: '{{ ctx.ciwf_languages }}'
+      recipe: check
+{%- if ctx.is_org %}
+      # Blacksmith only when the org enables it (vars.BLACKSMITH_ENABLED).
+      runs-on: {% raw %}${{ (vars.BLACKSMITH_ENABLED != 'true' && contains(needs.select-runner.outputs.runs-on, 'blacksmith')) && 'ubuntu-latest' || needs.select-runner.outputs.runs-on || 'ubuntu-latest' }}{% endraw %}
+{%- endif %}
+
+  security:
+    needs: changes
+    if: {% raw %}${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.plan).security }}{% endraw %}
+    permissions:
+      contents: read
+      actions: read
+    uses: {{ ctx.uses('security') }}
+    with:
+      languages: '{{ ctx.ciwf_languages }}'
+      sarif: false
+
+  supply-chain:
+    needs: changes
+    if: {% raw %}${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.plan)['supply-chain'] }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('supply-chain') }}
+    with:
+      languages: '{{ ctx.ciwf_languages }}'
+      sarif: false
+
+  secrets:
+    needs: changes
+    if: {% raw %}${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.plan).secrets }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('secrets-scan') }}
+    with:
+      sarif: false
+{%- set tools = {
+  'rust': 'just rust',
+  'python': 'just uv python',
+  'ts': 'just node pnpm' if ctx.pnpm else 'just bun',
+  'go': 'just go golangci-lint',
+  'shell': 'just bats',
+  'terraform': 'just ' ~ iac_tool,
+} %}
+{%- for l in ctx.test_languages %}
+
+  test-{{ l }}:
+    needs: changes
+    if: {% raw %}${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.plan)['{% endraw %}test-{{ l }}{% raw %}'] }}{% endraw %}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: {{ tools[l] }}
+          cache_save: {% raw %}${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}{% endraw %}
+{%- if l == 'rust' %}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: {% raw %}${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}{% endraw %}
+{%- endif %}
+      - run: just test-{{ l }}
+{%- endfor %}
+{%- if docs_site %}
+
+  docs:
+    needs: changes
+    if: {% raw %}${{ !cancelled() && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.plan).docs }}{% endraw %}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: just uv
+          cache_save: {% raw %}${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}{% endraw %}
+      - run: just docs-build
+{%- endif %}
+
+  # The only required check. Fails on a draft, and unless every job the plan
+  # selected succeeded and every other job was skipped.
+  ci-gate:
+    if: {% raw %}${{ always() }}{% endraw %}
+    needs: [changes{% if ctx.is_org %}, select-runner{% endif %}, {{ ns.jobs | join(', ') }}]
+    permissions: {}
+    uses: {{ ctx.uses('ci-gate') }}
+    with:
+      needs: {% raw %}${{ toJSON(needs) }}{% endraw %}
+      plan: {% raw %}${{ needs.changes.outputs.plan }}{% endraw %}
+{%- if ctx.is_org %}
+      advisory: select-runner
+{%- endif %}

@@ -1,0 +1,5 @@
+# Base for .markdownlint-cli2.yaml (config.extends).
+default: true
+MD013: false # line length: prose wraps at sentences, not columns
+MD024:
+  siblings_only: true

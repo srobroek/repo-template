@@ -1,0 +1,12 @@
+---
+# Rust only, public, user-owned, copyleft (CLA), embedded Beads.
+project_name: demo-rust
+project_description: Rust-only public repository
+github_owner: srobroek
+owner_type: user
+visibility: public
+languages: [rust]
+license: MPL-2.0
+docs_site: false
+beads: embedded
+speckit: false

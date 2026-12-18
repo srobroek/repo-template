@@ -1,0 +1,17 @@
+[package]
+name = "{{ project_name }}"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "{{ project_description }}"
+license = "{{ license }}"
+repository = "https://github.com/{{ github_owner }}/{{ project_name }}"
+publish = false
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

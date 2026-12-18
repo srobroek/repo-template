@@ -1,0 +1,114 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# Releases through the org release App (vars.RELEASE_APP_CLIENT_ID,
+# secrets.RELEASE_APP_PRIVATE_KEY, vars.RELEASE_APP_BOT_LOGIN).
+# - rp: on every push to main, release-please updates the release PR; merging
+#   that PR tags vX.Y.Z and publishes the stable release.
+# - cut: a release candidate. The label `release:rc` on the release PR, or a
+#   dispatch with rc=true, tags the PR head vX.Y.Z-rc.N and publishes it as a
+#   prerelease. N restarts at 1 when the release PR's version changes.
+# The cut and label jobs follow ci-workflows v2 §6.1; release-candidate.yml
+# replaces `cut` once ci-workflows ships it.
+name: release-please
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      rc:
+        description: Tag the open release PR's head as the next vX.Y.Z-rc.N.
+        type: boolean
+        default: false
+      pr:
+        description: Release PR number. Empty means the open "autorelease pending" PR.
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  rp:
+    if: {% raw %}${{ github.event_name == 'push' }}{% endraw %}
+    permissions: {}
+    uses: {{ ctx.uses('release-please') }}
+    with:
+      config-file: release-please-config.json
+      manifest-file: .release-please-manifest.json
+      token-mode: app
+      app-client-id: {% raw %}${{ vars.RELEASE_APP_CLIENT_ID }}{% endraw %}
+    secrets:
+      app-private-key: {% raw %}${{ secrets.RELEASE_APP_PRIVATE_KEY }}{% endraw %}
+
+  cut:
+    if: {% raw %}${{ github.event_name == 'workflow_dispatch' && inputs.rc }}{% endraw %}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: {% raw %}${{ vars.RELEASE_APP_CLIENT_ID }}{% endraw %}
+          private-key: {% raw %}${{ secrets.RELEASE_APP_PRIVATE_KEY }}{% endraw %}
+          permission-contents: write # the tag and the prerelease
+          permission-pull-requests: read
+      - name: Tag the release PR head as the next candidate
+        env:
+{%- raw %}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ inputs.pr }}
+          BOT: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+{%- endraw %}
+        run: |
+          set -euo pipefail
+          if [ -z "$PR" ]; then
+            PR=$(gh pr list --repo "$REPO" --state open --label "autorelease: pending" --json number --jq '.[0].number // empty')
+          fi
+          if [ -z "$PR" ]; then
+            echo "::error::no open release PR (label 'autorelease: pending')"
+            exit 1
+          fi
+          read -r head author branch < <(gh pr view "$PR" --repo "$REPO" --json headRefOid,author,headRefName \
+            --jq '"\(.headRefOid) \(.author.login) \(.headRefName)"')
+          bare() { local s="${1#app/}"; printf '%s' "${s%\[bot\]}"; }
+          if [ "$(bare "$author")" != "$(bare "$BOT")" ] || [[ "$branch" != release-please--* ]]; then
+            echo "::error::#$PR is not a release-please PR by $BOT (author $author, branch $branch)"
+            exit 1
+          fi
+          version=$(gh api "repos/$REPO/contents/.release-please-manifest.json?ref=$head" --jq '.content' | base64 -d | jq -r '."."')
+          last=$(gh api "repos/$REPO/git/matching-refs/tags/v$version-rc." --jq '.[].ref' \
+            | sed -nE "s|^refs/tags/v$version-rc\.([0-9]+)$|\1|p" | sort -n | tail -1)
+          tag="v$version-rc.$(( ${last:-0} + 1 ))"
+          gh release create "$tag" --repo "$REPO" --target "$head" --prerelease --title "$tag" \
+            --notes "Release candidate for v$version, cut from #$PR at $head."
+          echo "cut $tag at $head" >> "$GITHUB_STEP_SUMMARY"
+
+  # `release:rc` on a same-repository release-please PR dispatches `cut`.
+  # A GITHUB_TOKEN dispatch starts a run; the job never checks out the PR.
+  label:
+    if: {% raw %}${{ github.event_name == 'pull_request' && github.event.label.name == 'release:rc' && startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository }}{% endraw %}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: write
+    steps:
+      - env:
+{%- raw %}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+{%- endraw %}
+        run: |
+          set -euo pipefail
+          gh workflow run release-please.yml --repo "$REPO" --ref main -f rc=true -f pr="$PR"
+          gh pr edit "$PR" --repo "$REPO" --remove-label release:rc

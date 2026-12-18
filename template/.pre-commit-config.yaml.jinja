@@ -1,0 +1,119 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+---
+# prek hooks (https://prek.j178.dev). Only hooks that take a file list live
+# here; project-wide checks (compilers, type checkers) are `just check`. Every
+# tool comes from mise.toml, so no hook downloads a toolchain. Tool settings
+# extend the bases in .config/ciwf/ that `copier update` keeps in sync.
+exclude: ^(\.beads|\.specify|\.claude|LICENSES)/|^LICENSE$
+repos:
+  - repo: builtin
+    hooks:
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+  - repo: local
+    hooks:
+      - id: typos
+        name: typos
+        entry: typos --force-exclude
+        language: system
+        types: [text]
+      - id: taplo
+        name: taplo fmt --check
+        entry: taplo fmt --check
+        language: system
+        types: [toml]
+      - id: markdownlint
+        name: markdownlint-cli2
+        entry: markdownlint-cli2
+        language: system
+        types: [markdown]
+      - id: lychee-offline
+        name: lychee --offline (internal links)
+        entry: lychee --offline --no-progress
+        language: system
+        types: [markdown]
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]
+      - id: shfmt
+        name: shfmt -d
+        entry: shfmt -d
+        language: system
+        types: [shell]
+      - id: actionlint
+        name: actionlint
+        entry: actionlint
+        language: system
+        files: ^\.github/workflows/
+      - id: zizmor
+        name: zizmor (offline)
+        entry: zizmor --offline
+        language: system
+        files: ^\.github/(workflows|actions)/
+      - id: pinact
+        name: pinact (full SHA pins, offline)
+        entry: pinact run --check
+        language: system
+        files: ^\.github/(workflows|actions)/
+      - id: reuse
+        name: reuse lint-file
+        entry: uvx --from reuse==6.3.0 --with charset-normalizer reuse lint-file
+        language: system
+      # Before a commit only; CI scans the commit range with secrets-scan.yml.
+      - id: gitleaks-staged
+        name: gitleaks (staged diff)
+        entry: gitleaks git --staged --redact --no-banner
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+{%- if ctx.rust %}
+      - id: cargo-fmt
+        name: cargo fmt --check
+        entry: cargo fmt --all -- --check
+        language: system
+        types: [rust]
+        pass_filenames: false
+{%- endif %}
+{%- if ctx.python %}
+      - id: ruff
+        name: ruff check
+        entry: ruff check --force-exclude
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format --check
+        entry: ruff format --check --force-exclude
+        language: system
+        types_or: [python, pyi]
+{%- endif %}
+{%- if ctx.ts %}
+      - id: biome
+        name: biome check
+        entry: biome check --no-errors-on-unmatched --files-ignore-unknown=true
+        language: system
+        types_or: [ts, tsx, javascript, jsx, json]
+{%- endif %}
+{%- if ctx.go %}
+      # gofmt -l prints unformatted files and exits 0, so fail on any output.
+      - id: gofmt
+        name: gofmt -l
+        entry: >-
+          bash -c 'set -euo pipefail; out=$(gofmt -l "$@");
+          if [ -n "$out" ]; then printf "%s\n" "$out"; exit 1; fi' --
+        language: system
+        types: [go]
+{%- endif %}
+{%- if ctx.terraform %}
+      - id: {{ ctx.tf }}-fmt
+        name: {{ ctx.tf }} fmt -check
+        entry: {{ ctx.tf }} fmt -check -diff
+        language: system
+        files: \.(tf|tofu|tftest\.hcl)$
+{%- endif %}

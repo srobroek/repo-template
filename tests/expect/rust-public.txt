@@ -1,0 +1,13 @@
+# Lines of the setup script's dry run: "+text" must appear, "-text" must not.
++gh api --method POST repos/srobroek/demo-rust/rulesets
++"context": "ci-gate / verdict"
++"context": "license/cla"
++"strict_required_status_checks_policy": true
+-merge_queue
++fork-pr-contributor-approval
++sha_pinning_required
++would copy secret RELEASE_APP_PRIVATE_KEY
+-RUNNER_SELECT_APP_KEY
++https://github.com/apps/renovate/installations/new
++cla-assistant.io
+-repos/srobroek/demo-rust/pages
