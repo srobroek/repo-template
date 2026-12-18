@@ -2,9 +2,11 @@
 ---
 # The template's own CI. Each job renders answer sets and runs the rendered
 # repository's `just ci`, so a green run means a new repository starts green.
-# The rendered callers pin srobroek/ci-workflows at SHA_PENDING_V1 until v1 is
-# tagged; the tests check them with a stand-in SHA. The required status check
-# is "ci-gate". srobroek is a personal account: no pool routing (hosted only).
+# The rendered callers pin srobroek/ci-workflows v1.0.0. The tests check each
+# call against the interface of the workflow at that commit (tests/callers.py),
+# and `just ci` runs actionlint, zizmor and pinact on the rendered workflows.
+# The required status check is "ci-gate". srobroek is a personal account: no
+# pool routing (hosted only).
 #
 # Caches: runs on main (push, the weekly run, a manual run) save them; pull
 # requests only restore, so a change under review never writes an entry that

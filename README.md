@@ -75,10 +75,8 @@ A copyleft license adds `CONTRIBUTING.md` and a CLA through cla-assistant.io.
 ## CI in a rendered repository
 
 Every workflow starts with the managed-CI header. It calls srobroek/ci-workflows
-at one pinned commit. Until the ci-workflows v1 release, that pin is the
-literal `SHA_PENDING_V1`, and GitHub cannot resolve the calls. A template
-release replaces the pin, and `copier update` carries it into existing
-repositories.
+at one pinned commit, the one that the `v1.0.0` tag names. A template release
+moves the pin, and `copier update` carries it into existing repositories.
 
 - `ci.yml` runs these jobs on every ready pull request, in the merge queue and
   nightly:

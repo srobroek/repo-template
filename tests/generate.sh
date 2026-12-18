@@ -25,11 +25,6 @@ dest=${2:-$scratch/$set_name}
   exit 2
 }
 
-# srobroek/ci-workflows v1 is not tagged yet, so the template pins
-# SHA_PENDING_V1. zizmor and pinact reject a pin that is not 40 hex
-# characters, so the checked copy uses this stand-in. The default pin is
-# asserted separately below.
-test_sha=0000000000000000000000000000000000000000
 header='# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.'
 
 log() { printf '\n### %s: %s\n' "$set_name" "$*"; }
@@ -48,18 +43,17 @@ copier_clean() (
 
 log "copier copy into $dest"
 copier_clean copy --trust --defaults --vcs-ref HEAD --quiet \
-  --data-file "$answers" --data "ciwf_sha=$test_sha" "$root" "$dest"
+  --data-file "$answers" "$root" "$dest"
 cd "$dest"
 [ -f .copier-answers.yml ] || fail "no .copier-answers.yml"
 
-log "the ci-workflows pin and the managed-CI header"
-copier_clean copy --defaults --vcs-ref HEAD --quiet --skip-tasks \
-  --data-file "$answers" "$root" "$scratch/default"
-pins=$(grep -rhoE 'srobroek/ci-workflows/[^ ]+ # v[0-9.]+' "$scratch/default/.github/workflows")
-[ -n "$pins" ] || fail "no ci-workflows call found"
-if grep -vE '@SHA_PENDING_V1 # v1\.0\.0$' <<<"$pins"; then
-  fail "a ci-workflows call is not pinned to SHA_PENDING_V1 # v1.0.0"
-fi
+log "the ci-workflows pin, its interface and the managed-CI header"
+# The rendered callers pin a real ci-workflows release. Every call must match
+# the interface of the workflow at that commit (inputs, required inputs,
+# secrets and outputs read), pin one commit, and carry its tag as the comment.
+# actionlint, zizmor and pinact check the rest in `just ci` below.
+uvx --quiet --with pyyaml python "$root/tests/callers.py" .github/workflows ||
+  fail "a ci-workflows call does not match the workflow it pins"
 while IFS= read -r f; do
   [ "$(head -n 1 "$f")" = "$header" ] || fail "$f does not start with the managed-CI header"
 done < <(find .github/workflows -name '*.yml')
