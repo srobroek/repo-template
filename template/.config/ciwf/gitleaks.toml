@@ -1,0 +1,16 @@
+# Base for the repository's .gitleaks.toml ([extend] path). It keeps the
+# gitleaks default rules and skips generated and vendored trees.
+title = "ciwf base"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Generated, vendored and tool-state trees"
+paths = [
+  '''(^|/)\.beads/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)target/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)\.terraform/''',
+]

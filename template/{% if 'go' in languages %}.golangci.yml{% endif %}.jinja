@@ -1,0 +1,15 @@
+# golangci-lint v2. `copier update` keeps this file in sync with the template.
+version: "2"
+linters:
+  default: standard
+  enable:
+    - gocognit
+    - gosec
+    - misspell
+    - revive
+  settings:
+    gocognit:
+      min-complexity: 15
+formatters:
+  enable:
+    - gofmt

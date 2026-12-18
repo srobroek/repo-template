@@ -1,0 +1,7 @@
+# gitleaks settings for this repository: the prek hook and the shared
+# secrets-scan.yml read this file. Add repository rules and allowlists here;
+# the base in .config/ciwf/ follows `copier update`.
+title = "repository"
+
+[extend]
+path = ".config/ciwf/gitleaks.toml"

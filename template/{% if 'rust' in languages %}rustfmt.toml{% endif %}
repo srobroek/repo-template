@@ -1,0 +1,6 @@
+# Synced by `copier update` from srobroek/repo-template (rustfmt has no
+# extends): edit the template, not this file.
+edition = "2024"
+newline_style = "Unix"
+use_field_init_shorthand = true
+use_try_shorthand = true
