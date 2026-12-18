@@ -24,6 +24,10 @@ packages = ["src/{{ python_package }}"]
 [tool.hatch.version]
 path = "src/{{ python_package }}/__init__.py"
 
+# mise installs the pinned Python; uv uses it instead of downloading another.
+[tool.uv]
+python-downloads = "manual"
+
 [tool.ruff]
 extend = ".config/ciwf/ruff.toml"
 

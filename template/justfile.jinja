@@ -46,28 +46,33 @@ check-rust:
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
 
+# nextest runs the tests; it does not run doc tests, so cargo test --doc does.
 test-rust:
-    cargo test --workspace --locked
+    cargo nextest run --workspace --locked --no-tests=warn
+    cargo test --doc --workspace --locked
 {%- endif %}
 {%- if ctx.python %}
 
 # ---- Python ----
 
+# --frozen installs exactly uv.lock; check-python fails when it is stale.
 python-install:
-    uv sync --locked
+    uv sync --frozen
 
 check-python: python-install
-    uv run pyright
+    uv lock --check
+    uv run --frozen pyright
 
 test-python: python-install
-    uv run pytest -q
+    uv run --frozen pytest -q
 {%- endif %}
 {%- if ctx.pnpm %}
 
 # ---- TypeScript ----
 
+# The lockfile pins every package, so cached metadata is enough.
 ts-install:
-    pnpm install --frozen-lockfile
+    pnpm install --frozen-lockfile --prefer-offline
 
 check-ts: ts-install
     pnpm exec tsc --noEmit

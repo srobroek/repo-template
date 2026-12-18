@@ -18,6 +18,9 @@ node = "24.24.0"
 uv = "0.13.17"
 {%- if ctx.rust %}
 rust = { version = "1.100.1", components = "rustfmt,clippy", profile = "minimal" }
+# sccache caches compiler output across checkouts and repositories (RUSTC_WRAPPER below).
+sccache = "0.21.0"
+cargo-nextest = "0.9.154"
 {%- endif %}
 {%- if ctx.python %}
 python = "3.14.11"
@@ -40,4 +43,11 @@ opentofu = "1.13.12"
 {%- endif %}
 {%- if iac_tool == 'terraform' and ctx.terraform %}
 terraform = "1.17.3"
+{%- endif %}
+{%- if ctx.rust %}
+
+[env]
+# Every cargo build goes through sccache. Its cache is content-addressed, so
+# it is safe to share; build output stays in this repository's target/.
+RUSTC_WRAPPER = "sccache"
 {%- endif %}

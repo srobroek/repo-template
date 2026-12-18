@@ -13,7 +13,7 @@ departure from a standard) updates this file in the same PR.
 | Task runner | just | `justfile` |
 | Git hooks | prek; remote hooks pinned by tag, local hooks for toolchain formatters | `.pre-commit-config.yaml` |
 {%- if ctx.rust %}
-| Rust | stable toolchain through mise, edition 2024 | `mise.toml`, `Cargo.toml` |
+| Rust | stable toolchain through mise, edition 2024; cargo-nextest for tests; sccache as `RUSTC_WRAPPER` | `mise.toml`, `Cargo.toml`, `.cargo/config.toml` |
 {%- endif %}
 {%- if ctx.python %}
 | Python | uv, hatchling, pytest, pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
@@ -75,6 +75,11 @@ departure from a standard) updates this file in the same PR.
 - `ci.yml`: the shared lint, security, supply-chain and secrets workflows,
   this repository's test jobs, and `ci-gate`. Every job runs on every ready
   pull request{{ ', in the merge queue' if ctx.merge_queue else '' }} and nightly. `ci-gate / verdict` is the only required check.
+- On a pull request, the `changes` job skips the test jobs whose paths did
+  not change; `ci-gate` accepts those skips. Other runs test everything.
+- Caches: the nightly run on main{{ ' and the merge queue save' if ctx.merge_queue else ' saves' }} them; pull requests
+  only restore. A pool runner uses the host's caches instead of the GitHub
+  cache. The `ci.yml` header lists the caches and the 10 GB limit.
 {%- if ctx.is_org %}
 - Pool routing: `select-runner` picks the org's self-hosted pool for lint,
   supply-chain and the compiled-language tests when enough runners are idle
