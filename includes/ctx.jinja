@@ -20,21 +20,24 @@
 {%- set repo_level_secrets = (not is_org) or (not public) -%}
 {%- set copyleft = license in ['MPL-2.0', 'AGPL-3.0-only', 'GPL-3.0-only'] -%}
 {%- set repo = github_owner ~ '/' ~ project_name -%}
-{#- The `languages` input of the shared lint, security and supply-chain calls. -#}
-{%- set ns = namespace(ciwf=['actions'], codeql=['actions'], tests=[]) -%}
-{%- if rust -%}{%- set ns.ciwf = ns.ciwf + ['rust'] -%}{%- set ns.codeql = ns.codeql + ['rust'] -%}{%- endif -%}
-{%- if python -%}{%- set ns.ciwf = ns.ciwf + ['python'] -%}{%- set ns.codeql = ns.codeql + ['python'] -%}{%- endif -%}
-{%- if ts -%}{%- set ns.ciwf = ns.ciwf + ['js'] -%}{%- set ns.codeql = ns.codeql + ['javascript-typescript'] -%}{%- endif -%}
-{%- if go -%}{%- set ns.ciwf = ns.ciwf + ['go'] -%}{%- set ns.codeql = ns.codeql + ['go'] -%}{%- endif -%}
-{%- if terraform -%}{%- set ns.ciwf = ns.ciwf + ['terraform'] -%}{%- endif -%}
+{#- The CodeQL languages; the other shared workflows detect languages from
+    the files present. -#}
+{%- set ns = namespace(codeql=['actions'], tests=[]) -%}
+{%- if rust -%}{%- set ns.codeql = ns.codeql + ['rust'] -%}{%- endif -%}
+{%- if python -%}{%- set ns.codeql = ns.codeql + ['python'] -%}{%- endif -%}
+{%- if ts -%}{%- set ns.codeql = ns.codeql + ['javascript-typescript'] -%}{%- endif -%}
+{%- if go -%}{%- set ns.codeql = ns.codeql + ['go'] -%}{%- endif -%}
 {%- for l in ['rust', 'python', 'ts', 'go', 'shell', 'terraform'] if l in languages -%}
 {%- set ns.tests = ns.tests + [l] -%}
 {%- endfor -%}
-{%- set ciwf_languages = ns.ciwf | tojson -%}
 {%- set codeql_languages = ns.codeql | tojson -%}
 {%- set test_languages = ns.tests -%}
 {#- release-please: the strategy that owns the lockfile-bearing manifest. -#}
 {%- set release_type = 'rust' if rust else ('node' if ts else ('python' if python else ('go' if go else 'simple'))) -%}
+{#- A string literal that is valid in JSON, TOML and YAML double quotes. -#}
+{%- macro q(value) -%}
+"{{ value | replace('\\', '\\\\') | replace('"', '\\"') }}"
+{%- endmacro -%}
 {%- macro uses(workflow) -%}
 srobroek/ci-workflows/.github/workflows/{{ workflow }}.yml@{{ ciwf_sha }} # {{ ciwf_version }}
 {%- endmacro -%}

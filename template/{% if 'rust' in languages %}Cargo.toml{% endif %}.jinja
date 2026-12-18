@@ -1,9 +1,10 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
 [package]
 name = "{{ project_name }}"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
-description = {{ project_description | tojson }}
+description = {{ ctx.q(project_description) }}
 license = "{{ license }}"
 repository = "https://github.com/{{ github_owner }}/{{ project_name }}"
 publish = false

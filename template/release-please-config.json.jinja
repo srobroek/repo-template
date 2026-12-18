@@ -3,7 +3,8 @@
 {%- if ctx.ts and ctx.release_type != 'node' -%}
 {%- set ns.extra = ns.extra + [{'type': 'json', 'path': 'package.json', 'jsonpath': '$.version'}] -%}
 {%- endif -%}
-{%- if ctx.python and ctx.release_type != 'python' -%}
+{#- The python strategy finds __init__.py by the package name only. -#}
+{%- if ctx.python and (ctx.release_type != 'python' or python_package != project_name | replace('-', '_')) -%}
 {%- set ns.extra = ns.extra + [{'type': 'generic', 'path': 'src/' ~ python_package ~ '/__init__.py'}] -%}
 {%- endif -%}
 {%- set package = {

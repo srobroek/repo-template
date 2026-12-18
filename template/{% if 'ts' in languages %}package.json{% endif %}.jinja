@@ -1,7 +1,8 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
 {
   "name": "{{ project_name }}",
   "version": "0.1.0",
-  "description": {{ project_description | tojson }},
+  "description": {{ ctx.q(project_description) }},
   "license": "{{ license }}",
   "private": true,
   "type": "module",
