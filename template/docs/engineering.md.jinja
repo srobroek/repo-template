@@ -76,9 +76,9 @@ departure from a standard) updates this file in the same PR.
   this repository's test jobs, and `ci-gate`. Every job runs on every ready
   pull request{{ ', in the merge queue' if ctx.merge_queue else '' }} and nightly. `ci-gate / verdict` is the only required check.
 {%- if ctx.is_org %}
-- Pool routing: `select-runner` picks the org's self-hosted pool for the lint
-  and test jobs when enough runners are idle (best effort), and otherwise a
-  hosted fallback.
+- Pool routing: `select-runner` picks the org's self-hosted pool for lint,
+  supply-chain and the compiled-language tests when enough runners are idle
+  (best effort), and otherwise a hosted fallback.
 {%- endif %}
 - `nightly.yml`: the full supply-chain audit, the security scan and the
   history secret scan{{ ', plus CodeQL and the SARIF upload' if ctx.public else '' }}.

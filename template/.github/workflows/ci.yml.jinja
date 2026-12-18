@@ -15,17 +15,18 @@
   'terraform': 'just ' ~ iac_tool,
 } %}
 {#- Pool routing (organization repositories only; a personal account has no
-    pool). Rust compiles go to the heavy class; lint, the tests and the
-    supply-chain audit otherwise go to the light class. security and secrets
-    download one binary each and finish in about a minute, so they stay hosted
-    and keep min-idle within the pool's light capacity. -#}
+    pool). The desktop has 6 heavy and 4 light slots shared by every org, and
+    the CI box 2 light slots per org. min-idle is the number of jobs in a
+    class, so at most 4 light and 2 heavy jobs route:
+    - heavy: lint (every hook and type checker), and the Rust tests;
+    - light: the supply-chain audit and the Python, TypeScript and Go tests;
+    - hosted: security and secrets (one binary download each), and the shell
+      and Terraform tests (seconds of work). -#}
 {%- set ns = namespace(light=[], heavy=[], jobs=['lint', 'security', 'supply-chain', 'secrets']) %}
 {%- if ctx.is_org %}
-{%- set ns.light = ns.light + ['supply-chain'] %}
-{%- if ctx.rust %}{% set ns.heavy = ns.heavy + ['lint'] %}{% else %}{% set ns.light = ns.light + ['lint'] %}{% endif %}
-{%- for l in ctx.test_languages %}
-{%- if l == 'rust' %}{% set ns.heavy = ns.heavy + ['test-rust'] %}{% else %}{% set ns.light = ns.light + ['test-' ~ l] %}{% endif %}
-{%- endfor %}
+{%- set ns.heavy = ['lint'] + (['test-rust'] if ctx.rust else []) %}
+{%- set ns.light = ['supply-chain'] %}
+{%- for l in ctx.test_languages if l in ['python', 'ts', 'go'] %}{% set ns.light = ns.light + ['test-' ~ l] %}{% endfor %}
 {%- endif %}
 {%- for l in ctx.test_languages %}{% set ns.jobs = ns.jobs + ['test-' ~ l] %}{% endfor %}
 {%- if docs_site %}{% set ns.jobs = ns.jobs + ['docs'] %}{% endif %}

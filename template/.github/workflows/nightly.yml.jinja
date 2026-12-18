@@ -2,7 +2,8 @@
 {{ ctx.header }}
 ---
 # Nightly and on demand: the full supply-chain audit, the security scan and
-# the whole-history secret scan.
+# the whole-history secret scan. Supply chain and security detect the
+# languages from the files present.
 {%- if ctx.public %} CodeQL runs here (the shared codeql.yml refuses other
 # events), and every SARIF artifact goes to code scanning.
 {%- else %} Private repositories on GitHub Free have no code
@@ -27,7 +28,6 @@ jobs:
       contents: read
     uses: {{ ctx.uses('supply-chain') }}
     with:
-      languages: '{{ ctx.ciwf_languages }}'
       mode: full
       sarif: {{ 'true' if ctx.public else 'false' }}
 
@@ -37,7 +37,6 @@ jobs:
       actions: read
     uses: {{ ctx.uses('security') }}
     with:
-      languages: '{{ ctx.ciwf_languages }}'
       sarif: {{ 'true' if ctx.public else 'false' }}
 
   secrets:
