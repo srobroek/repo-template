@@ -12,11 +12,11 @@
 set -euo pipefail
 
 # ---- answers from copier (.copier-answers.yml) ----
-REPO="{{ ctx.repo }}"
+REPO='{{ ctx.repo }}'
 # user | organization
-OWNER_TYPE="{{ owner_type }}"
+OWNER_TYPE='{{ owner_type }}'
 # public | private
-VISIBILITY="{{ visibility }}"
+VISIBILITY='{{ visibility }}'
 # Private repositories on GitHub Free have no rulesets.
 RULESETS={{ 'true' if ctx.rulesets else 'false' }}
 # GitHub offers a merge queue only on public, organization-owned repositories.
@@ -135,6 +135,10 @@ security_settings() {
   }
 }'
   try_api PUT "repos/$REPO/vulnerability-alerts"
+  if [ "$VISIBILITY" = public ]; then
+    say "Private vulnerability reporting (SECURITY.md links to it)"
+    try_api PUT "repos/$REPO/private-vulnerability-reporting"
+  fi
 }
 
 actions_settings() {

@@ -2,9 +2,17 @@
 
 ## Reporting a vulnerability
 
+{% if visibility == 'public' -%}
 Report a vulnerability privately through
-[GitHub security advisories](https://github.com/{{ github_owner }}/{{ project_name }}/security/advisories/new).
-Do not open a public issue. You get a first reply within 7 days.
+[GitHub private vulnerability reporting](https://github.com/{{ github_owner }}/{{ project_name }}/security/advisories/new){% if security_contact %},
+or by email to <{{ security_contact }}>{% endif %}.
+Do not open a public issue.
+{%- else -%}
+This repository is private, so only its collaborators can read its issues.
+Report a vulnerability in an issue with the `security` label{% if security_contact %}, or by email
+to <{{ security_contact }}>{% endif %}.
+{%- endif %}
+You get a first reply within 7 days.
 
 ## Supported versions
 
