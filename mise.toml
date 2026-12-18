@@ -1,0 +1,8 @@
+# Tools for developing and testing the template itself. A rendered repository
+# has its own mise.toml (template/mise.toml.jinja). Copier runs through uvx
+# at the version in tests/lib.sh.
+
+[tools]
+just = "1.59.0"
+prek = "0.6.1"
+uv = "0.13.17"

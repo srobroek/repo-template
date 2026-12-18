@@ -1,0 +1,6 @@
+---
+# The rendered repositories use template/.config/ciwf/markdownlint.yaml.
+config:
+  MD013:
+    tables: false
+    code_blocks: false
