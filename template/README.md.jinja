@@ -1,0 +1,23 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+# {{ project_name }}
+
+{{ project_description or 'A new project.' }}
+
+## Development
+
+The tools are pinned in `mise.toml`, and the recipes in the `justfile` are
+the same ones CI runs.
+
+```sh
+just setup   # install the tools and the git hooks
+just ci      # hooks, project-wide checks and tests
+just         # list every recipe
+```
+
+`docs/engineering.md` describes the stack, the layout and the standards.
+
+## Licence
+
+{{ license }}; see [LICENSE](LICENSE).
+{%- if ctx.copyleft %} Contributions need a signed CLA; see
+[CONTRIBUTING.md](CONTRIBUTING.md).{% endif %}
