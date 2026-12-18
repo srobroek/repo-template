@@ -1,0 +1,191 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# Thin caller of srobroek/ci-workflows. Every job runs on every ready pull
+# request{% if ctx.merge_queue %}, in the merge queue{% endif %}, nightly and on demand; the shared workflows
+# skip work that a change cannot affect (supply-chain audits only the
+# ecosystems whose lockfiles, manifests or workflows changed). The required
+# status check is "ci-gate / verdict".
+{%- set tools = {
+  'rust': 'just rust',
+  'python': 'just uv python',
+  'ts': 'just node pnpm' if ctx.pnpm else 'just bun',
+  'go': 'just go golangci-lint',
+  'shell': 'just bats',
+  'terraform': 'just ' ~ iac_tool,
+} %}
+{#- Pool routing (organization repositories only; a personal account has no
+    pool). Rust compiles go to the heavy class, everything else is light. -#}
+{%- set ns = namespace(light=[], heavy=[], jobs=['lint', 'security', 'supply-chain', 'secrets']) %}
+{%- if ctx.is_org %}
+{%- if ctx.rust %}{% set ns.heavy = ns.heavy + ['lint'] %}{% else %}{% set ns.light = ns.light + ['lint'] %}{% endif %}
+{%- for l in ctx.test_languages %}
+{%- if l == 'rust' %}{% set ns.heavy = ns.heavy + ['test-rust'] %}{% else %}{% set ns.light = ns.light + ['test-' ~ l] %}{% endif %}
+{%- endfor %}
+{%- endif %}
+{%- for l in ctx.test_languages %}{% set ns.jobs = ns.jobs + ['test-' ~ l] %}{% endfor %}
+{%- if docs_site %}{% set ns.jobs = ns.jobs + ['docs'] %}{% endif %}
+{%- set selectors = (['select-light'] if ns.light else []) + (['select-heavy'] if ns.heavy else []) %}
+{%- macro routed(job) -%}
+{%- if job in ns.light %}{% raw %}${{ fromJSON(needs.select-light.outputs.runs-on || '"ubuntu-latest"') }}{% endraw %}
+{%- elif job in ns.heavy %}{% raw %}${{ fromJSON(needs.select-heavy.outputs.runs-on || '"ubuntu-latest"') }}{% endraw %}
+{%- else %}ubuntu-latest{% endif -%}
+{%- endmacro %}
+{%- macro routed_input(job) -%}
+{%- if job in ns.light %}{% raw %}${{ needs.select-light.outputs.runs-on || '"ubuntu-latest"' }}{% endraw %}
+{%- elif job in ns.heavy %}{% raw %}${{ needs.select-heavy.outputs.runs-on || '"ubuntu-latest"' }}{% endraw %}
+{%- endif -%}
+{%- endmacro %}
+{%- macro needs_for(job) -%}
+{%- if job in ns.light %}select-light{% elif job in ns.heavy %}select-heavy{% endif -%}
+{%- endmacro %}
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+{%- if ctx.merge_queue %}
+  merge_group:
+    types: [checks_requested]
+{%- endif %}
+  # Nightly on main: a full run that also refreshes the caches.
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+{%- raw %}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+{%- endraw %}
+
+jobs:
+{%- if selectors %}
+  # Best-effort routing: each selector picks the org's self-hosted pool for
+  # its class when enough runners are idle, and otherwise a hosted fallback
+  # (Blacksmith on odd run numbers when vars.BLACKSMITH_ENABLED is 'true').
+  # A failed selector never blocks: its jobs fall back to ubuntu-latest.
+{%- endif %}
+{%- if ns.light %}
+  select-light:
+    if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
+    permissions: {}
+    uses: {{ ctx.uses('select-runner') }}
+    with:
+      class: light
+      min-idle: {{ ns.light | length }} # one per light job: {{ ns.light | join(', ') }}
+      blacksmith: {% raw %}${{ vars.BLACKSMITH_ENABLED || 'false' }}{% endraw %}
+    secrets:
+      app-private-key: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
+{%- endif %}
+{%- if ns.heavy %}
+{%- if ns.light %}
+{% endif %}
+  select-heavy:
+    if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
+    permissions: {}
+    uses: {{ ctx.uses('select-runner') }}
+    with:
+      class: heavy
+      min-idle: {{ ns.heavy | length }} # one per heavy job: {{ ns.heavy | join(', ') }}
+      blacksmith: {% raw %}${{ vars.BLACKSMITH_ENABLED || 'false' }}{% endraw %}
+    secrets:
+      app-private-key: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
+{%- endif %}
+
+  # prek on the changed files, then `just check` (project-wide checks).
+  lint:
+{%- if needs_for('lint') %}
+    needs: {{ needs_for('lint') }}
+{%- endif %}
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('lint') }}
+    with:
+      recipe: check
+{%- if routed_input('lint') %}
+      runs-on: {{ routed_input('lint') }}
+{%- endif %}
+
+  security:
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    permissions:
+      contents: read
+      actions: read
+    uses: {{ ctx.uses('security') }}
+    with:
+      sarif: false
+
+  supply-chain:
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('supply-chain') }}
+    with:
+      sarif: false
+
+  secrets:
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('secrets-scan') }}
+    with:
+      sarif: false
+{%- for l in ctx.test_languages %}
+
+  test-{{ l }}:
+{%- if needs_for('test-' ~ l) %}
+    needs: {{ needs_for('test-' ~ l) }}
+{%- endif %}
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    runs-on: {{ routed('test-' ~ l) }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: {{ tools[l] }}
+          cache_save: {% raw %}${{ github.ref == 'refs/heads/main' }}{% endraw %}
+{%- if l == 'rust' %}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: {% raw %}${{ github.ref == 'refs/heads/main' }}{% endraw %}
+{%- endif %}
+      - run: just test-{{ l }}
+{%- endfor %}
+{%- if docs_site %}
+
+  docs:
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: just uv
+          cache_save: {% raw %}${{ github.ref == 'refs/heads/main' }}{% endraw %}
+      - run: just docs-build
+{%- endif %}
+
+  # The only required check. It fails on a draft, and unless every job above
+  # succeeded. It does not need the selectors: routing is advisory.
+  ci-gate:
+    if: {% raw %}${{ always() }}{% endraw %}
+    needs: [{{ ns.jobs | join(', ') }}]
+    permissions: {}
+    uses: {{ ctx.uses('ci-gate') }}
+    with:
+      needs: {% raw %}${{ toJSON(needs) }}{% endraw %}
+      plan-adapter: none
