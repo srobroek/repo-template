@@ -9,7 +9,8 @@
 # Caches: runs on main (push, the weekly run, a manual run) save them; pull
 # requests only restore, so a change under review never writes an entry that
 # main restores. Each answer set has its own cache of the rendered
-# repository's tools and downloads (about 0.2 to 1 GB each, 7 sets). GitHub
+# repository's tools and downloads, saved at most once a week (0.35 to
+# 0.9 GB compressed per set, about 4 GB for the 7 sets). GitHub
 # keeps 10 GB per repository: it evicts the least recently used entries past
 # that, and any entry unused for 7 days. `gh cache list` shows the entries,
 # and `gh cache delete` removes a stale one.
@@ -83,8 +84,12 @@ jobs:
           cache_save: ${{ github.ref == 'refs/heads/main' }}
       # What the rendered repository downloads: its mise tools (Rust through
       # rustup), the hook environments, and the uv, cargo, sccache, Go, pnpm
-      # and bun caches. The key holds the tool and hook pins, then the whole
-      # template; a template change restores the entry of the same pins.
+      # and bun caches. The key holds the tool and hook pins, then the ISO
+      # week: main saves each set at most once a week (0.35 to 0.9 GB), and a
+      # new week or a template change restores the newest entry of the same
+      # pins.
+      - id: week
+        run: echo "week=$(date -u +%G-W%V)" >>"$GITHUB_OUTPUT"
       - id: gen
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -102,7 +107,7 @@ jobs:
             ~/.cache/golangci-lint
             ~/.local/share/pnpm/store
             ~/.bun/install/cache
-          key: gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ hashFiles('template/**', format('tests/answers/{0}.yml', matrix.set)) }}
+          key: gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ steps.week.outputs.week }}
           restore-keys: |
             gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-
             gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-
