@@ -6,7 +6,7 @@
 -cla-assistant.io
 +Secrets and variables: the organization provides them
 ci+select-light:
-ci+min-idle: 2 # one per light job: lint, test-go
+ci+min-idle: 3 # one per light job: supply-chain, lint, test-go
 ci-select-heavy:
 ci+  docs:
 file+go.mod

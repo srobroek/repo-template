@@ -11,9 +11,10 @@
 -fork-pr-contributor-approval
 ci+select-light:
 ci-select-heavy:
-ci+min-idle: 2 # one per light job: lint, test-python
+ci+min-idle: 3 # one per light job: supply-chain, lint, test-python
 ci-merge_group:
 file+uv.lock
 file-CONTRIBUTING.md
 file-Cargo.toml
 file-rustfmt.toml
+file+src/demo_lib/__init__.py

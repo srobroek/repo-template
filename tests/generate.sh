@@ -81,6 +81,35 @@ while IFS= read -r line; do
   esac
 done <"$expect"
 
+log "setup-repo.sh against a stub gh"
+# A refused setting must not stop the run, and a rerun must update the
+# repository's own ruleset instead of adding a second one.
+repo=$(sed -n 's/^REPO="\(.*\)"$/\1/p' scripts/setup-repo.sh)
+mkdir -p "$scratch/bin"
+ln -s "$root/tests/gh-stub.sh" "$scratch/bin/gh"
+printf '#!/bin/sh\nexit 1\n' >"$scratch/bin/fnox"
+chmod +x "$scratch/bin/fnox"
+for run in first rerun; do
+  : >"$scratch/gh-$run.log"
+  ruleset_id=""
+  if [ "$run" = rerun ]; then ruleset_id=42; fi
+  if ! GH_LOG=$scratch/gh-$run.log GH_RULESET_ID=$ruleset_id PATH="$scratch/bin:$PATH" \
+    bash scripts/setup-repo.sh >"$scratch/setup-$run.out" 2>&1; then
+    cat "$scratch/setup-$run.out"
+    fail "setup-repo.sh failed on the $run run"
+  fi
+done
+grep -qF 'was refused' "$scratch/setup-first.out" || fail "the auto-merge refusal was not reported"
+grep -qx "PUT repos/$repo/actions/permissions" "$scratch/gh-first.log" ||
+  fail "setup-repo.sh stopped after the refused auto-merge setting"
+if grep -qF 'Ruleset: skipped' <<<"$out"; then
+  if grep -q 'rulesets' "$scratch/gh-first.log"; then fail "a ruleset call without rulesets"; fi
+else
+  grep -qx "POST repos/$repo/rulesets" "$scratch/gh-first.log" || fail "the first run created no ruleset"
+  grep -qx "PUT repos/$repo/rulesets/42" "$scratch/gh-rerun.log" || fail "the rerun did not update the ruleset"
+  if grep -qx "POST repos/$repo/rulesets" "$scratch/gh-rerun.log"; then fail "the rerun created a second ruleset"; fi
+fi
+
 git add -A
 log "mise install"
 mise trust -q .

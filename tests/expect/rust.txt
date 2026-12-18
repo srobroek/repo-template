@@ -3,7 +3,7 @@
 # exists/does not exist in the rendered repository.
 +gh api --method POST repos/example-org/demo-rust/rulesets
 +"context": "ci-gate / verdict"
--"context": "license/cla"
++"context": "license/cla"
 +"type": "merge_queue"
 +"strict_required_status_checks_policy": false
 +sha_pinning_required
@@ -11,11 +11,11 @@
 +Secrets and variables: the organization provides them
 -would copy
 +cla-assistant.io
--link the CLA before the first pull request
++link the CLA before the first pull request
 +https://github.com/apps/renovate/installations/new
 -repos/example-org/demo-rust/pages
 ci+select-heavy:
-ci-select-light:
+ci+min-idle: 1 # one per light job: supply-chain
 ci+min-idle: 2 # one per heavy job: lint, test-rust
 ci+merge_group:
 ci-advisory:
