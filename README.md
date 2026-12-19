@@ -125,8 +125,7 @@ moves the pin, and `copier update` carries it into existing repositories.
 ### Caches
 
 The shared `test` workflow runs `actions/setup-ci`, which owns the test jobs'
-caches. Only trusted runs write caches: pushes to `main`, the nightly run and
-the merge queue. A pull request or a manual run restores caches and never saves
+caches. Only trusted runs write caches: the nightly run and the merge queue. A pull request or a manual run restores caches and never saves
 one. A key
 holds the OS, the architecture, the toolchain version and the lockfile hash.
 When the exact key misses, a restore key falls back to the newest entry for the

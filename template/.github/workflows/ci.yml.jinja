@@ -9,7 +9,7 @@
 # required status check is "ci-gate / verdict".
 #
 # Caches: setup-ci inside the shared test workflow owns them. Only trusted runs
-# save (pushes to main, the nightly run{% if ctx.merge_queue %} and the merge queue{% endif %}); pull requests and manual runs restore only. On a pool runner
+# save (the nightly run{% if ctx.merge_queue %} and the merge queue{% endif %}); pull requests and manual runs restore only. On a pool runner
 # the host keeps the caches, so the GitHub cache steps skip there. GitHub keeps
 # 10 GB of cache per repository: it evicts the least recently used entries
 # past that, and any entry unused for 7 days. `gh cache list` shows them, and
