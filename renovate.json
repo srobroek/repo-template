@@ -18,6 +18,21 @@
     "**/node_modules/**",
     "**/vendor/**"
   ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The srobroek/ci-workflows commit and tag that rendered repositories pin (ciwf_sha and ciwf_version in copier.yml)",
+      "managerFilePatterns": [
+        "/^copier\\.yml$/"
+      ],
+      "matchStrings": [
+        "ciwf_sha:\\n(?:[^\\n]*\\n)*?\\s+default: (?<currentDigest>[0-9a-f]{40})\\n(?:[^\\n]*\\n)*?ciwf_version:\\n(?:[^\\n]*\\n)*?\\s+default: (?<currentValue>v[\\w.\\-]+)"
+      ],
+      "depNameTemplate": "srobroek/ci-workflows",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "semver"
+    }
+  ],
   "dependencyDashboard": {
     "enabled": true
   },
