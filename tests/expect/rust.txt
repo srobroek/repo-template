@@ -38,7 +38,7 @@ holder:Sjors Robroek
 file+.cargo/config.toml
 ci+uses: mozilla-actions/sccache-action@
 ci+install_args: just rust cargo-nextest
-ci+if: ${{ !(vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request_target' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository)) && needs.select-test-rust.outputs.self-hosted != 'true' }}
+ci+if: ${{ !(vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request_target' && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)) && needs.select-test-rust.outputs.self-hosted != 'true' }}
 has:Cargo.toml:debug = "line-tables-only"
 ci+CARGO_PROFILE_DEV_DEBUG: 0
 ci+CARGO_PROFILE_TEST_DEBUG: 0

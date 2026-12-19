@@ -86,9 +86,9 @@ python3 "$root/tests/manifests.py" "${manifest_args[@]}" || fail "a manifest doe
 log "pool routing: one selector per heavy job, min-idle 1, and POOL_FORCE"
 # Every selector asks for one idle runner and skips under POOL_FORCE. A heavy
 # selector routes exactly one job; select-light routes every light job. Each
-# routed job names its pool labels under POOL_FORCE.
+# routed job reads its own selector and, under POOL_FORCE, names the pool
+# labels of that selector's class.
 selectors=$(sed -n 's/^  \(select-[a-z0-9-]*\):$/\1/p' <<<"$ci")
-total=0
 for sel in $selectors; do
   body=$(sed -n "/^  $sel:/,/^  [a-z]/p" <<<"$ci")
   idle=$(sed -n 's/^ *min-idle: \([0-9]*\).*/\1/p' <<<"$body")
@@ -100,10 +100,20 @@ for sel in $selectors; do
     [ "$routed" = 1 ] || fail "$sel routes $routed jobs; a heavy selector routes one"
     grep -qF 'class: heavy' <<<"$body" || fail "$sel is not a heavy selector"
   fi
-  total=$((total + routed))
 done
-forced=$(grep -cE "^ *&& (fromJSON\()?'\[\"self-hosted\",\"linux\",\"x64\",\"pool-x86(-large)?\"\]'" <<<"$ci" || true)
-[ "$forced" = "$total" ] || fail "$forced jobs name the pool under POOL_FORCE, but $total jobs are routed"
+for job in $(sed -n 's/^  \([a-z0-9-]*\):$/\1/p' <<<"$ci"); do
+  body=$(sed -n "/^  $job:\$/,/^  [a-z]/p" <<<"$ci")
+  sel=$(sed -nE 's/^    needs: (\[changes, )?(select-[a-z0-9-]+)\]?$/\2/p' <<<"$body")
+  [ -n "$sel" ] || continue
+  label=pool-x86-large
+  if [ "$sel" = select-light ]; then label=pool-x86; fi
+  forced=$(grep -cE "^ *&& (fromJSON\()?'\[\"self-hosted\",\"linux\",\"x64\",\"$label\"\]'\)?$" <<<"$body" || true)
+  [ "$forced" = 1 ] || fail "$job does not name $label under POOL_FORCE"
+  grep -qF "|| needs.$sel.outputs.runs-on" <<<"$body" || grep -qF "|| fromJSON(needs.$sel.outputs.runs-on" <<<"$body" ||
+    fail "$job does not read the output of $sel"
+  others=$(grep -oE "needs\.select-[a-z0-9-]+\.outputs" <<<"$body" | grep -vxF "needs.$sel.outputs" || true)
+  [ -z "$others" ] || fail "$job reads another selector: $others"
+done
 
 log "caches: pull requests restore only, and no shared target directory"
 # Every cache write is gated on a trusted run: main or the merge queue.

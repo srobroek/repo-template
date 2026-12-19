@@ -92,9 +92,9 @@
       and Terraform tests (seconds of work).
     POOL_FORCE: the repository variable 'true' skips every selector and names
     the pool labels directly; force_expr leaves untrusted runs (Dependabot,
-    pull_request_target, a pull request from another repository) hosted, as
-    select-runner's untrusted default does. -#}
-{%- set force_expr = "vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request_target' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository)" %}
+    pull_request_target, a pull_request* event without a head from this
+    repository) hosted, as select-runner's untrusted default does. -#}
+{%- set force_expr = "vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request_target' && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)" %}
 {%- set pool_labels = {'light': '["self-hosted","linux","x64","pool-x86"]', 'heavy': '["self-hosted","linux","x64","pool-x86-large"]'} %}
 {%- set ns = namespace(light=[], heavy=[], jobs=['lint', 'security', 'supply-chain', 'secrets'], planned=[]) %}
 {%- if ctx.is_org %}
