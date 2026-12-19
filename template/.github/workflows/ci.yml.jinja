@@ -84,13 +84,18 @@
 } %}
 
 {#- Pool routing (organization repositories only; a personal account has no
-    pool). The desktop has 6 heavy and 4 light slots shared by every org, and
-    the CI box 2 light slots per org. min-idle is the number of jobs in a
-    class, so at most 4 light and 2 heavy jobs route:
+    pool). Every selector keeps min-idle at 1. Each heavy job has a selector
+    of its own; the light jobs share one:
     - heavy: lint (every hook and type checker), and the Rust tests;
     - light: the supply-chain audit and the Python, TypeScript and Go tests;
     - hosted: security and secrets (one binary download each), and the shell
-      and Terraform tests (seconds of work). -#}
+      and Terraform tests (seconds of work).
+    POOL_FORCE: the repository variable 'true' skips every selector and names
+    the pool labels directly; force_expr leaves untrusted runs (Dependabot,
+    pull_request_target, a pull_request* event without a head from this
+    repository) hosted, as select-runner's untrusted default does. -#}
+{%- set force_expr = "vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request_target' && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)" %}
+{%- set pool_labels = {'light': '["self-hosted","linux","x64","pool-x86"]', 'heavy': '["self-hosted","linux","x64","pool-x86-large"]'} %}
 {%- set ns = namespace(light=[], heavy=[], jobs=['lint', 'security', 'supply-chain', 'secrets'], planned=[]) %}
 {%- if ctx.is_org %}
 {%- set ns.heavy = ['lint'] + (['test-rust'] if ctx.rust else []) %}
@@ -101,24 +106,34 @@
 {%- if docs_site %}{% set ns.planned = ns.planned + ['docs'] %}{% endif %}
 {%- set always_jobs = ns.jobs %}
 {%- set ns.jobs = ns.jobs + ns.planned %}
-{%- set selectors = (['select-light'] if ns.light else []) + (['select-heavy'] if ns.heavy else []) %}
+{%- set selectors = (['select-light'] if ns.light else []) + ns.heavy %}
+{%- macro needs_for(job) -%}
+{%- if job in ns.light %}select-light{% elif job in ns.heavy %}select-{{ job }}{% endif -%}
+{%- endmacro %}
+{%- macro class_of(job) -%}
+{%- if job in ns.light %}light{% elif job in ns.heavy %}heavy{% endif -%}
+{%- endmacro %}
+{#- runs-on for a job: under POOL_FORCE the pool labels of its class, else
+    its selector's output, else ubuntu-latest. -#}
 {%- macro routed(job) -%}
-{%- if job in ns.light %}{% raw %}${{ fromJSON(needs.select-light.outputs.runs-on || '"ubuntu-latest"') }}{% endraw %}
-{%- elif job in ns.heavy %}{% raw %}${{ fromJSON(needs.select-heavy.outputs.runs-on || '"ubuntu-latest"') }}{% endraw %}
+{%- if needs_for(job) %}>-
+      ${{ '{{' }} {{ force_expr }}
+      && fromJSON('{{ pool_labels[class_of(job)] }}')
+      || fromJSON(needs.{{ needs_for(job) }}.outputs.runs-on || '"ubuntu-latest"') {{ '}}' }}
 {%- else %}ubuntu-latest{% endif -%}
 {%- endmacro %}
+{#- The same for a shared workflow's runs-on input, which takes the JSON text. -#}
 {%- macro routed_input(job) -%}
-{%- if job in ns.light %}{% raw %}${{ needs.select-light.outputs.runs-on || '"ubuntu-latest"' }}{% endraw %}
-{%- elif job in ns.heavy %}{% raw %}${{ needs.select-heavy.outputs.runs-on || '"ubuntu-latest"' }}{% endraw %}
+{%- if needs_for(job) %}>-
+        ${{ '{{' }} {{ force_expr }}
+        && '{{ pool_labels[class_of(job)] }}'
+        || needs.{{ needs_for(job) }}.outputs.runs-on || '"ubuntu-latest"' {{ '}}' }}
 {%- endif -%}
-{%- endmacro %}
-{%- macro needs_for(job) -%}
-{%- if job in ns.light %}select-light{% elif job in ns.heavy %}select-heavy{% endif -%}
 {%- endmacro %}
 {#- The condition "this job runs on a hosted runner", or empty when the job
     never routes to the pool. -#}
 {%- macro hosted(job) -%}
-{%- if needs_for(job) %}needs.{{ needs_for(job) }}.outputs.self-hosted != 'true'{% endif -%}
+{%- if needs_for(job) %}!({{ force_expr }}) && needs.{{ needs_for(job) }}.outputs.self-hosted != 'true'{% endif -%}
 {%- endmacro %}
 {%- macro if_hosted(job) -%}
 {%- if hosted(job) %}
@@ -193,37 +208,42 @@ concurrency:
 
 jobs:
 {%- if selectors %}
-  # Best-effort routing: each selector picks the org's self-hosted pool for
-  # its class when enough runners are idle, and otherwise a hosted fallback
+  # Best-effort routing: each selector picks the org's self-hosted pool when
+  # it sees one idle runner (min-idle 1), and otherwise a hosted fallback
   # (Blacksmith on odd run numbers when vars.BLACKSMITH_ENABLED is 'true').
-  # A failed selector never blocks: its jobs fall back to ubuntu-latest.
+  # Each heavy job has a selector of its own; the light jobs share one.
+  # Selectors that look at the same time can all see one idle runner, and
+  # their jobs then wait for a pool slot. A failed selector never blocks: its
+  # jobs fall back to ubuntu-latest. The repository variable POOL_FORCE='true'
+  # skips every selector and sends the routed jobs to the pool; untrusted
+  # runs stay hosted.
 {%- endif %}
 {%- if ns.light %}
   select-light:
-    if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
+    if: {% raw %}${{ vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true }}{% endraw %}
     permissions: {}
     uses: {{ ctx.uses('select-runner') }}
     with:
       class: light
-      min-idle: {{ ns.light | length }} # one per light job: {{ ns.light | join(', ') }}
+      min-idle: 1 # one call for the light jobs: {{ ns.light | join(', ') }}
       blacksmith: {% raw %}${{ vars.BLACKSMITH_ENABLED || 'false' }}{% endraw %}
     secrets:
       app-private-key: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
 {%- endif %}
-{%- if ns.heavy %}
-{%- if ns.light %}
+{%- for job in ns.heavy %}
+{%- if ns.light or not loop.first %}
 {% endif %}
-  select-heavy:
-    if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
+  select-{{ job }}:
+    if: {% raw %}${{ vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true }}{% endraw %}
     permissions: {}
     uses: {{ ctx.uses('select-runner') }}
     with:
       class: heavy
-      min-idle: {{ ns.heavy | length }} # one per heavy job: {{ ns.heavy | join(', ') }}
+      min-idle: 1 # one call per heavy job: {{ job }}
       blacksmith: {% raw %}${{ vars.BLACKSMITH_ENABLED || 'false' }}{% endraw %}
     secrets:
       app-private-key: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
-{%- endif %}
+{%- endfor %}
 {%- if ns.planned %}
 
   # The plan: which jobs this run needs. On a pull request a job runs when
@@ -371,7 +391,7 @@ jobs:
 {%- elif l == 'python' and hosted(job) %}
     env:
       # The pool's uv cache is on another filesystem than the checkout.
-      UV_LINK_MODE: {{ ctx.ex("needs." ~ needs_for(job) ~ ".outputs.self-hosted == 'true' && 'copy' || 'hardlink'") }}
+      UV_LINK_MODE: {{ ctx.ex("!(" ~ hosted(job) ~ ") && 'copy' || 'hardlink'") }}
 {%- endif %}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

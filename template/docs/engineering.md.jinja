@@ -92,8 +92,11 @@ departure from a standard) updates this file in the same PR.
   cache. The `ci.yml` header lists the caches and the 10 GB limit.
 {%- if ctx.is_org %}
 - Pool routing: `select-runner` picks the org's self-hosted pool for lint,
-  supply-chain and the compiled-language tests when enough runners are idle
-  (best effort), and otherwise a hosted fallback.
+  supply-chain and the compiled-language tests when it sees an idle runner
+  (best effort), and otherwise a hosted fallback. Each heavy job has a
+  selector of its own. Set the repository variable `POOL_FORCE` to `true` to
+  skip the selectors and send those jobs to the pool; untrusted runs stay
+  hosted.
 {%- endif %}
 - `nightly.yml`: the full supply-chain audit, the security scan and the
   history secret scan{{ ', plus CodeQL and the SARIF upload' if ctx.public else '' }}.

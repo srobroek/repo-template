@@ -2,7 +2,8 @@
 # .github/workflows/ci.yml has/lacks text. "file+path"/"file-path": the path
 # exists/does not exist in the rendered repository. "has:path:text": the file
 # at path contains text. "desc:text": every package manifest parses and its
-# description equals text.
+# description equals text. "route:job:selector": job takes its runner from
+# selector; the route lines list every routed job.
 +"context": "license/cla"
 +"strict_required_status_checks_policy": true
 -merge_queue

@@ -63,6 +63,7 @@ out=$(bash scripts/setup-repo.sh --dry-run)
 printf '%s\n' "$out"
 ci=$(<.github/workflows/ci.yml)
 manifest_args=()
+routes=()
 while IFS= read -r line; do
   case "$line" in
     '' | '#'*) ;;
@@ -72,6 +73,7 @@ while IFS= read -r line; do
       ;;
     desc:*) manifest_args+=(--desc "${line#desc:}") ;;
     holder:*) manifest_args+=(--holder "${line#holder:}") ;;
+    route:*) routes+=("${line#route:}") ;;
     ci+*) grep -qF -- "${line#ci+}" <<<"$ci" || fail "ci.yml lacks: ${line#ci+}" ;;
     ci-*) if grep -qF -- "${line#ci-}" <<<"$ci"; then fail "ci.yml has: ${line#ci-}"; fi ;;
     file+*) [ -e "${line#file+}" ] || fail "missing file: ${line#file+}" ;;
@@ -83,16 +85,43 @@ while IFS= read -r line; do
 done <"$expect"
 python3 "$root/tests/manifests.py" "${manifest_args[@]}" || fail "a manifest does not parse or match"
 
-log "pool routing fits the pool"
-# min-idle is the number of jobs routed to the class, and stays within the
-# pool's capacity: 4 light and 2 heavy jobs.
-for class in light:4 heavy:2; do
-  name=${class%%:*} cap=${class#*:}
-  idle=$(sed -n "/^  select-$name:/,/^  [a-z]/s/^ *min-idle: \([0-9]*\).*/\1/p" <<<"$ci")
-  routed=$(grep -cE "^    needs: (select-$name|\[changes, select-$name\])\$" <<<"$ci" || true)
-  [ "${idle:-0}" = "$routed" ] || fail "select-$name min-idle ${idle:-none} but $routed jobs routed"
-  [ "$routed" -le "$cap" ] || fail "$routed $name jobs routed; the pool has $cap"
+log "pool routing: one selector per heavy job, min-idle 1, and POOL_FORCE"
+# Every selector asks for one idle runner and skips under POOL_FORCE. A heavy
+# selector routes exactly one job; select-light routes every light job. Each
+# routed job reads its own selector and, under POOL_FORCE, names the pool
+# labels of that selector's class.
+selectors=$(sed -n 's/^  \(select-[a-z0-9-]*\):$/\1/p' <<<"$ci")
+for sel in $selectors; do
+  body=$(sed -n "/^  $sel:/,/^  [a-z]/p" <<<"$ci")
+  idle=$(sed -n 's/^ *min-idle: \([0-9]*\).*/\1/p' <<<"$body")
+  [ "$idle" = 1 ] || fail "$sel min-idle ${idle:-none}, not 1"
+  grep -qF "if: \${{ vars.POOL_FORCE != 'true' && " <<<"$body" || fail "$sel does not skip under POOL_FORCE"
+  routed=$(grep -cE "^    needs: ($sel|\[changes, $sel\])\$" <<<"$ci" || true)
+  [ "$routed" -ge 1 ] || fail "$sel routes no job"
+  if [ "$sel" != select-light ]; then
+    [ "$routed" = 1 ] || fail "$sel routes $routed jobs; a heavy selector routes one"
+    grep -qF 'class: heavy' <<<"$body" || fail "$sel is not a heavy selector"
+  fi
 done
+found=()
+while IFS= read -r job; do
+  body=$(sed -n "/^  $job:\$/,/^  [a-z]/p" <<<"$ci")
+  sel=$(sed -nE 's/^    needs: (\[changes, )?(select-[a-z0-9-]+)\]?$/\2/p' <<<"$body")
+  [ -n "$sel" ] || continue
+  found+=("$job:$sel")
+  label=pool-x86-large
+  if [ "$sel" = select-light ]; then label=pool-x86; fi
+  forced=$(grep -cE "^ *&& (fromJSON\()?'\[\"self-hosted\",\"linux\",\"x64\",\"$label\"\]'\)?$" <<<"$body" || true)
+  [ "$forced" = 1 ] || fail "$job does not name $label under POOL_FORCE"
+  grep -qF "|| needs.$sel.outputs.runs-on" <<<"$body" || grep -qF "|| fromJSON(needs.$sel.outputs.runs-on" <<<"$body" ||
+    fail "$job does not read the output of $sel"
+  others=$(grep -oE "needs\.select-[a-z0-9-]+\.outputs" <<<"$body" | grep -vxF "needs.$sel.outputs" || true)
+  [ -z "$others" ] || fail "$job reads another selector: $others"
+done < <(sed -n 's/^  \([a-z0-9-]*\):$/\1/p' <<<"$ci")
+# The route: lines of the expectations list every routed job and its selector.
+want=$(printf '%s\n' "${routes[@]}" | sed '/^$/d' | sort)
+got=$(printf '%s\n' "${found[@]}" | sed '/^$/d' | sort)
+[ "$want" = "$got" ] || fail "routed jobs differ from the route: expectations: got [${got//$'\n'/ }], want [${want//$'\n'/ }]"
 
 log "caches: pull requests restore only, and no shared target directory"
 # Every cache write is gated on a trusted run: main or the merge queue.

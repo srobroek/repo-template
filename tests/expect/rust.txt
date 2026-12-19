@@ -2,7 +2,8 @@
 # .github/workflows/ci.yml has/lacks text. "file+path"/"file-path": the path
 # exists/does not exist in the rendered repository. "has:path:text": the file
 # at path contains text. "desc:text": every package manifest parses and its
-# description equals text.
+# description equals text. "route:job:selector": job takes its runner from
+# selector; the route lines list every routed job.
 +gh api --method POST repos/example-org/demo-rust/rulesets
 +"context": "ci-gate / verdict"
 +"context": "license/cla"
@@ -16,9 +17,15 @@
 +link the CLA before the first pull request
 +https://github.com/apps/renovate/installations/new
 -repos/example-org/demo-rust/pages
-ci+select-heavy:
-ci+min-idle: 1 # one per light job: supply-chain
-ci+min-idle: 2 # one per heavy job: lint, test-rust
+ci+select-lint:
+ci+select-test-rust:
+ci+min-idle: 1 # one call for the light jobs: supply-chain
+ci+min-idle: 1 # one call per heavy job: lint
+ci+min-idle: 1 # one call per heavy job: test-rust
+ci+if: ${{ vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true }}
+ci+&& fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
+ci+&& '["self-hosted","linux","x64","pool-x86-large"]'
+ci+&& '["self-hosted","linux","x64","pool-x86"]'
 ci+merge_group:
 ci-advisory:
 file+Cargo.lock
@@ -32,7 +39,11 @@ holder:Sjors Robroek
 file+.cargo/config.toml
 ci+uses: mozilla-actions/sccache-action@
 ci+install_args: just rust cargo-nextest
-ci+if: ${{ needs.select-heavy.outputs.self-hosted != 'true' }}
+ci+if: ${{ !(vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request_target' && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)) && needs.select-test-rust.outputs.self-hosted != 'true' }}
 has:Cargo.toml:debug = "line-tables-only"
 ci+CARGO_PROFILE_DEV_DEBUG: 0
 ci+CARGO_PROFILE_TEST_DEBUG: 0
+# Pool routing: every routed job and its selector, nothing more.
+route:lint:select-lint
+route:test-rust:select-test-rust
+route:supply-chain:select-light

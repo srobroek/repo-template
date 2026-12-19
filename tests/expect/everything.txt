@@ -2,14 +2,18 @@
 # .github/workflows/ci.yml has/lacks text. "file+path"/"file-path": the path
 # exists/does not exist in the rendered repository. "has:path:text": the file
 # at path contains text. "desc:text": every package manifest parses and its
-# description equals text.
+# description equals text. "route:job:selector": job takes its runner from
+# selector; the route lines list every routed job.
 +"type": "merge_queue"
 +"context": "license/cla"
 +repos/example-org/demo-all/pages
 ci+select-light:
-ci+select-heavy:
-ci+min-idle: 2 # one per heavy job: lint, test-rust
-ci+min-idle: 4 # one per light job: supply-chain, test-python, test-ts, test-go
+ci+select-lint:
+ci+select-test-rust:
+ci-select-heavy:
+ci+min-idle: 1 # one call per heavy job: lint
+ci+min-idle: 1 # one call per heavy job: test-rust
+ci+min-idle: 1 # one call for the light jobs: supply-chain, test-python, test-ts, test-go
 ci-advisory:
 file+bun.lock
 file+Cargo.lock
@@ -21,3 +25,10 @@ holder:Sjors "SR" Robroek
 ci+prefix=uv-docs-
 ci+$HOME/.bun/install/cache
 has:.github/workflows/docs.yml:retention-days: 1
+# Pool routing: every routed job and its selector, nothing more.
+route:lint:select-lint
+route:test-rust:select-test-rust
+route:supply-chain:select-light
+route:test-python:select-light
+route:test-ts:select-light
+route:test-go:select-light
