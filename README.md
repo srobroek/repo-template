@@ -144,6 +144,12 @@ The Rust test job sets `CARGO_INCREMENTAL=0`, `CARGO_TERM_COLOR=always` and
 `CARGO_NET_RETRY=10`, and runs the tests with `cargo nextest`. No file sets a
 cargo target directory: each repository builds into its own `target/`.
 
+A rendered Rust `Cargo.toml` sets `[profile.dev] debug = "line-tables-only"`. The
+`test` profile inherits it, so test binaries stay small and CI jobs write less
+to `target/debug`. Backtraces keep file and line. To see locals in a debugger,
+set `CARGO_PROFILE_DEV_DEBUG=true` or override the profile in your own
+`.cargo/config.toml`.
+
 GitHub keeps 10 GB of cache per repository. Past that limit it evicts the
 entries with the oldest last use. It also deletes any entry unused for 7
 days.
