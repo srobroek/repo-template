@@ -9,7 +9,7 @@ set -euo pipefail
 
 set_name=${1:?usage: tests/generate.sh <set> [dest]}
 root=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=tests/lib.sh
+# shellcheck source=lib.sh
 source "$root/tests/lib.sh"
 answers="$root/tests/answers/$set_name.yml"
 expect="$root/tests/expect/$set_name.txt"
