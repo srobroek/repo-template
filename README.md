@@ -148,7 +148,9 @@ A rendered Rust `Cargo.toml` sets `[profile.dev] debug = "line-tables-only"`. Th
 `test` profile inherits it, so test binaries stay small and CI jobs write less
 to `target/debug`. Backtraces keep file and line. To see locals in a debugger,
 set `CARGO_PROFILE_DEV_DEBUG=true` or override the profile in your own
-`.cargo/config.toml`.
+`.cargo/config.toml`. A repository that cannot change its manifest can set
+`CARGO_PROFILE_DEV_DEBUG=line-tables-only` and `CARGO_PROFILE_TEST_DEBUG=line-tables-only`
+in the CI job environment.
 
 GitHub keeps 10 GB of cache per repository. Past that limit it evicts the
 entries with the oldest last use. It also deletes any entry unused for 7
