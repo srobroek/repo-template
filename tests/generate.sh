@@ -5,6 +5,10 @@
 # the expectations in tests/expect/<set>.txt.
 #
 # Usage: tests/generate.sh <set> [dest]   (set: a name in tests/answers/)
+#
+# CIWF_SOURCE=<dir>: a checkout of ci-workflows that has the pinned tag, for a
+# pin that is not released yet. callers.py then reads the workflows and the tag
+# from the checkout, not from GitHub.
 set -euo pipefail
 
 set_name=${1:?usage: tests/generate.sh <set> [dest]}
@@ -52,11 +56,18 @@ log "the ci-workflows pin, its interface and the managed-CI header"
 # the interface of the workflow at that commit (inputs, required inputs,
 # secrets and outputs read), pin one commit, and carry its tag as the comment.
 # actionlint, zizmor and pinact check the rest in `just ci` below.
-uvx --quiet --with pyyaml python "$root/tests/callers.py" .github/workflows ||
+uvx --quiet --with pyyaml python "$root/tests/callers.py" .github/workflows ${CIWF_SOURCE:+--source "$CIWF_SOURCE"} ||
   fail "a ci-workflows call does not match the workflow it pins"
 while IFS= read -r f; do
   [ "$(head -n 1 "$f")" = "$header" ] || fail "$f does not start with the managed-CI header"
 done < <(find .github/workflows -name '*.yml')
+# Jobs and steps (the composite actions) pin the same commit and tag as the
+# calls above.
+refs=$(grep -rhoE 'srobroek/ci-workflows/[A-Za-z0-9_./-]+@[^ ]+( # [^ ]+)?' .github/workflows | wc -l)
+pinned=$(grep -rhoE 'srobroek/ci-workflows/[A-Za-z0-9_./-]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+' .github/workflows | wc -l)
+[ "$refs" = "$pinned" ] || fail "a ci-workflows reference is not pinned to a commit with a vX.Y.Z comment"
+[ "$(grep -rhoE 'srobroek/ci-workflows/[A-Za-z0-9_./-]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+' .github/workflows | sed 's/^[^@]*//' | sort -u | wc -l)" = 1 ] ||
+  fail "the ci-workflows references pin more than one commit"
 
 log "expectations ($expect)"
 out=$(bash scripts/setup-repo.sh --dry-run)
@@ -131,8 +142,8 @@ while IFS= read -r f; do
   if grep -E '^ *(cache_save|save-if):' "$f" | grep -vF "$trusted" >/dev/null; then
     fail "$f: a cache_save or save-if is not gated on a trusted run"
   fi
-  [ "$(grep -c 'uses: jdx/mise-action@' "$f")" = "$(grep -c '^ *cache_save:' "$f")" ] ||
-    fail "$f: a mise-action step without cache_save"
+  [ "$(grep -c 'uses: jdx/mise-action@' "$f")" = "$(($(grep -c '^ *cache_save:' "$f") + $(grep -c '^ *cache: false$' "$f")))" ] ||
+    fail "$f: a mise-action step without cache_save or cache: false"
   before_save=$(grep -B1 'uses: actions/cache/save@' "$f" || true)
   if grep -E '^ *- if:' <<<"$before_save" | grep -vF "$trusted" >/dev/null; then
     fail "$f: an actions/cache/save step is not gated on a trusted run"
@@ -151,10 +162,13 @@ fi
 log "the changes plan covers exactly the jobs ci-gate gates"
 if grep -q '^  changes:' <<<"$ci"; then
   planned=$(sed -n "s/^ *--argjson \(always\|planned\) '\([^']*\)'.*/\2/p" <<<"$ci" | jq -sc 'add | sort')
+  # The plan also holds `heavy`, which the plan job decides (not the paths).
+  planned=$(jq -c '. + ["heavy"] | sort' <<<"$planned")
   gated=$(sed -n '/^  ci-gate:/,$s/^    needs: \[\(.*\)\]$/\1/p' <<<"$ci" | tr -d ' ' | tr ',' '\n' |
     grep -vx changes | jq -Rsc 'split("\n") | map(select(. != "")) | sort')
   [ "$planned" = "$gated" ] || fail "plan keys $planned differ from the gated jobs $gated"
 fi
+uvx --quiet --with pyyaml python "$root/tests/heavy_tier.py" || fail "the heavy tier or the release workflows are inconsistent"
 python3 "$root/tests/plan_paths.py" .github/workflows/ci.yml || fail "a planner path filter selects the wrong jobs"
 # mise.toml routes cargo through sccache, so the test job must install it.
 if grep -q '^sccache = ' mise.toml; then

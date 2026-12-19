@@ -31,6 +31,11 @@ CASES = {
     "SECURITY.md": NONE,
     ".config/ciwf/ruff.toml": NONE,
     ".github/workflows/nightly.yml": NONE,
+    ".github/workflows/heavy.yml": NONE,
+    ".github/workflows/release.yml": NONE,
+    ".github/workflows/rc-gate.yml": NONE,
+    ".github/release-families.yml": NONE,
+    ".github/release-assets/demo.txt": NONE,
     "renovate.json": NONE,
     "docs/guide.md": DOCS,
     "docs/example_test.go": "go+docs",
@@ -113,8 +118,8 @@ def matcher(globs: list[str]):
 def main() -> int:
     path = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".github/workflows/ci.yml")
     text = path.read_text(encoding="utf-8")
-    if "\n  changes:\n" not in text:
-        print("no changes planner: nothing to check")
+    if "dorny/paths-filter" not in text:
+        print("no path filters: nothing to check")
         return 0
     if "predicate-quantifier: some-with-excludes" not in text:
         print("::error::the planner does not use predicate-quantifier: some-with-excludes", file=sys.stderr)

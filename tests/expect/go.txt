@@ -23,3 +23,19 @@ ci-actions/cache/restore
 route:lint:select-lint
 route:supply-chain:select-light
 route:test-go:select-light
+# Test tiers: the plan and heavy jobs, the heavy workflow and the release files.
+ci+types: [opened, synchronize, reopened, ready_for_review, labeled]
+ci+uses: ./.github/workflows/heavy.yml
+ci+heavy-events: '["workflow_dispatch"]'
+ci+release-pr-heavy: true
+file-.github/workflows/release.yml
+file-.github/release-assets
+has:.github/release-families.yml:require-rc: false
+has:.github/workflows/rc-gate.yml:workflows: [ci]
+file+.github/workflows/heavy.yml
+file+.github/workflows/rc-gate.yml
+file+.github/release-families.yml
+has:.github/workflows/nightly.yml:uses: ./.github/workflows/heavy.yml
+has:justfile:test-heavy:
++Release gate: release/rc-gate (not required yet)
+has:.github/workflows/nightly.yml:"class":"heavy"
