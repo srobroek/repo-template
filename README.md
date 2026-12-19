@@ -65,7 +65,7 @@ and prints the command to run later.
 | `iac_tool` | OpenTofu, Terraform | OpenTofu |
 | `license` | Apache-2.0, MIT, MPL-2.0, AGPL-3.0-only, GPL-3.0-only | Apache-2.0 |
 | `docs_site` | a MkDocs site on GitHub Pages | no |
-| `require_rc` | release candidates gate every release; the heavy tier runs in the candidate's run, not on the release PR | no |
+| `require_rc` | release candidates gate every release; the heavy tier runs in the candidate's run, not on the release PR | no (public repositories only) |
 | `beads` | embedded (local Dolt), central (the fleet Dolt server) | embedded |
 | `speckit` | run `specify init` | no |
 
