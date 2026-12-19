@@ -97,14 +97,20 @@ moves the pin, and `copier update` carries it into existing repositories.
   the `justfile` or `ci.yml` runs every job. The merge queue, nightly and manual
   runs also run every job. `ci-gate` passes a skipped job only when the plan
   left it out.
-- In an organization repository, one `select-runner` call per job class routes
-  jobs to the self-hosted pool. The routing is best-effort:
-  - heavy class: `lint` and the Rust tests
-  - light class: `supply-chain` and the Python, TypeScript and Go tests
+- In an organization repository, `select-runner` calls route jobs to the
+  self-hosted pool. The routing is best-effort:
+  - heavy jobs, one call each: `lint` and the Rust tests
+  - light jobs, one call for all of them: `supply-chain` and the Python,
+    TypeScript and Go tests
   - hosted: `security`, `secrets`, and the shell and Terraform tests
 
-  The `min-idle` of each class is its number of jobs, at most 4 light and 2
-  heavy.
+  Every call keeps `min-idle` at 1. A job goes to the pool when its selector
+  sees an idle runner. Selectors that look at the same time can all see the
+  same idle runner. Their jobs then wait in the pool for a slot.
+- When the repository variable `POOL_FORCE` is `true`, the selectors skip and
+  each routed job names its pool labels directly. When hosted capacity has no
+  free runners, turn it on. A Dependabot run, a `pull_request_target` run and
+  a pull request from another repository stay on `ubuntu-latest`.
 - When the pool has no idle runner, a job uses the fallback. On odd run numbers
   the fallback is Blacksmith, if the organization variable `BLACKSMITH_ENABLED`
   is `true`. Otherwise it is `ubuntu-latest`.
@@ -229,7 +235,9 @@ checks:
 - the expectations in `tests/expect/<set>.txt`: the settings dry run,
   `ci.yml`, the rendered files, and the parsed manifest values
 - that every TOML and JSON file parses (`tests/manifests.py`)
-- that each selector's `min-idle` equals its routed jobs and fits the pool
+- that each selector keeps `min-idle` at 1 and skips under `POOL_FORCE`
+- that a heavy selector routes one job
+- that each routed job names its pool labels under `POOL_FORCE`
 - that every cache write needs a trusted run
 - that no file sets a cargo target directory
 - that the `changes` plan names the same jobs that `ci-gate` checks

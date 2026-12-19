@@ -7,9 +7,12 @@
 +"context": "license/cla"
 +repos/example-org/demo-all/pages
 ci+select-light:
-ci+select-heavy:
-ci+min-idle: 2 # one per heavy job: lint, test-rust
-ci+min-idle: 4 # one per light job: supply-chain, test-python, test-ts, test-go
+ci+select-lint:
+ci+select-test-rust:
+ci-select-heavy:
+ci+min-idle: 1 # one call per heavy job: lint
+ci+min-idle: 1 # one call per heavy job: test-rust
+ci+min-idle: 1 # one call for the light jobs: supply-chain, test-python, test-ts, test-go
 ci-advisory:
 file+bun.lock
 file+Cargo.lock

@@ -12,8 +12,9 @@
 -cla-assistant.io
 -fork-pr-contributor-approval
 ci+select-light:
-ci+min-idle: 2 # one per light job: supply-chain, test-python
-ci+min-idle: 1 # one per heavy job: lint
+ci+select-lint:
+ci+min-idle: 1 # one call for the light jobs: supply-chain, test-python
+ci+min-idle: 1 # one call per heavy job: lint
 has:release-please-config.json:"path": "src/demo_lib/__init__.py"
 ci-merge_group:
 file+uv.lock
@@ -27,4 +28,4 @@ holder:Sjors Robroek
 file-.cargo/config.toml
 ci+uses: actions/cache/restore@
 ci+key: ${{ steps.uv-dir.outputs.prefix }}-${{ hashFiles('uv.lock') }}
-ci+UV_LINK_MODE: ${{ needs.select-light.outputs.self-hosted == 'true' && 'copy' || 'hardlink' }}
+ci+UV_LINK_MODE: ${{ !(!(vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request_target' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository)) && needs.select-light.outputs.self-hosted != 'true') && 'copy' || 'hardlink' }}

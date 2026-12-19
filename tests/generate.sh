@@ -83,16 +83,27 @@ while IFS= read -r line; do
 done <"$expect"
 python3 "$root/tests/manifests.py" "${manifest_args[@]}" || fail "a manifest does not parse or match"
 
-log "pool routing fits the pool"
-# min-idle is the number of jobs routed to the class, and stays within the
-# pool's capacity: 4 light and 2 heavy jobs.
-for class in light:4 heavy:2; do
-  name=${class%%:*} cap=${class#*:}
-  idle=$(sed -n "/^  select-$name:/,/^  [a-z]/s/^ *min-idle: \([0-9]*\).*/\1/p" <<<"$ci")
-  routed=$(grep -cE "^    needs: (select-$name|\[changes, select-$name\])\$" <<<"$ci" || true)
-  [ "${idle:-0}" = "$routed" ] || fail "select-$name min-idle ${idle:-none} but $routed jobs routed"
-  [ "$routed" -le "$cap" ] || fail "$routed $name jobs routed; the pool has $cap"
+log "pool routing: one selector per heavy job, min-idle 1, and POOL_FORCE"
+# Every selector asks for one idle runner and skips under POOL_FORCE. A heavy
+# selector routes exactly one job; select-light routes every light job. Each
+# routed job names its pool labels under POOL_FORCE.
+selectors=$(sed -n 's/^  \(select-[a-z0-9-]*\):$/\1/p' <<<"$ci")
+total=0
+for sel in $selectors; do
+  body=$(sed -n "/^  $sel:/,/^  [a-z]/p" <<<"$ci")
+  idle=$(sed -n 's/^ *min-idle: \([0-9]*\).*/\1/p' <<<"$body")
+  [ "$idle" = 1 ] || fail "$sel min-idle ${idle:-none}, not 1"
+  grep -qF "if: \${{ vars.POOL_FORCE != 'true' && " <<<"$body" || fail "$sel does not skip under POOL_FORCE"
+  routed=$(grep -cE "^    needs: ($sel|\[changes, $sel\])\$" <<<"$ci" || true)
+  [ "$routed" -ge 1 ] || fail "$sel routes no job"
+  if [ "$sel" != select-light ]; then
+    [ "$routed" = 1 ] || fail "$sel routes $routed jobs; a heavy selector routes one"
+    grep -qF 'class: heavy' <<<"$body" || fail "$sel is not a heavy selector"
+  fi
+  total=$((total + routed))
 done
+forced=$(grep -cE "^ *&& (fromJSON\()?'\[\"self-hosted\",\"linux\",\"x64\",\"pool-x86(-large)?\"\]'" <<<"$ci" || true)
+[ "$forced" = "$total" ] || fail "$forced jobs name the pool under POOL_FORCE, but $total jobs are routed"
 
 log "caches: pull requests restore only, and no shared target directory"
 # Every cache write is gated on a trusted run: main or the merge queue.
