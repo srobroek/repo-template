@@ -9,7 +9,7 @@
 # required status check is "ci-gate / verdict".
 #
 # Caches: setup-ci inside the shared test workflow owns them. Only trusted runs
-# save (nightly and manual runs on main{% if ctx.merge_queue %}, and the merge queue{% endif %}); pull requests restore only. On a pool runner
+# save (pushes to main, the nightly run{% if ctx.merge_queue %} and the merge queue{% endif %}); pull requests and manual runs restore only. On a pool runner
 # the host keeps the caches, so the GitHub cache steps skip there. GitHub keeps
 # 10 GB of cache per repository: it evicts the least recently used entries
 # past that, and any entry unused for 7 days. `gh cache list` shows them, and
@@ -268,6 +268,11 @@ jobs:
     uses: {{ ctx.uses('secrets-scan') }}
     with:
       sarif: false
+{#- setup-ci installs the project of every lockfile at the root: pnpm, bun, uv
+    and go.mod. A job that installs (Python, TypeScript) therefore needs the
+    package managers of every such language the repository has; the other jobs
+    install nothing and let their runner or recipe fetch what it needs. -#}
+{%- set managers = {'python': 'uv', 'ts': 'node pnpm' if ctx.pnpm else 'bun', 'go': 'go'} %}
 {%- for l in ctx.test_languages %}
 {%- set job = 'test-' ~ l %}
 
@@ -282,30 +287,28 @@ jobs:
       runner: nextest
       doctests: true
       # mise.toml routes cargo through sccache, so the tool list names it.
-      setup: '{"tools": "rust sccache"}'
-{%- elif l == 'python' %}
-      runner: pytest
-      setup: '{"tools": "uv python"}'
-{%- elif l == 'ts' and ctx.pnpm %}
-      runner: vitest
-      setup: '{"tools": "node pnpm"}'
-{%- elif l == 'ts' %}
-      runner: bun
-      setup: '{"tools": "bun"}'
+      setup: '{"tools": "rust sccache", "install": "none", "cache-save": "trusted"}'
+{%- elif l == 'python' or l == 'ts' %}
+{%- set tl = namespace(v=[{'python': 'uv python', 'ts': ('node pnpm' if ctx.pnpm else 'bun')}[l]]) %}
+{%- for other in ['python', 'ts', 'go'] if other != l and other in ctx.test_languages %}{% set tl.v = tl.v + [managers[other]] %}{% endfor %}
+      runner: {{ 'pytest' if l == 'python' else ('vitest' if ctx.pnpm else 'bun') }}
+      # The tool list covers every lockfile that setup-ci installs.
+      setup: '{"tools": "{{ tl.v | join(' ') }}", "cache-save": "trusted"}'
 {%- elif l == 'go' %}
       runner: go
-      setup: '{"tools": "go"}'
+      setup: '{"tools": "go", "install": "none", "cache-save": "trusted"}'
 {%- elif l == 'shell' %}
       # The shell and Terraform tests have no native runner: the recipe is the contract.
       runner: custom
       command: just test-shell
-      setup: '{"tools": "just bats"}'
+      setup: '{"tools": "just bats", "install": "none"}'
 {%- else %}
       runner: custom
       command: just test-terraform
-      setup: '{"tools": "just {{ ctx.tf }}"}'
+      setup: '{"tools": "just {{ iac_tool }}", "install": "none"}'
 {%- endif %}
       timeout-minutes: 20
+      pool-timeout-minutes: 20
 {%- if routed_input(job) %}
       runs-on: {{ routed_input(job) }}
 {%- endif %}
@@ -323,7 +326,7 @@ jobs:
       runner: custom
       command: just docs-build
       name: docs
-      setup: '{"tools": "just uv"}'
+      setup: '{"tools": "just uv", "install": "none"}'
       timeout-minutes: 10
 {%- endif %}
 

@@ -125,8 +125,9 @@ moves the pin, and `copier update` carries it into existing repositories.
 ### Caches
 
 The shared `test` workflow runs `actions/setup-ci`, which owns the test jobs'
-caches. Only trusted runs write caches: the nightly and manual runs on `main`,
-and the merge queue. A pull request restores caches and never saves one. A key
+caches. Only trusted runs write caches: pushes to `main`, the nightly run and
+the merge queue. A pull request or a manual run restores caches and never saves
+one. A key
 holds the OS, the architecture, the toolchain version and the lockfile hash.
 When the exact key misses, a restore key falls back to the newest entry for the
 same toolchain.
@@ -138,6 +139,11 @@ same toolchain.
 | Rust | `Swatinem/rust-cache` for `target/` and the registry | sccache on the host (`SCCACHE_DIR` from the image), without rust-cache |
 | Python, TypeScript, Go | the uv cache, the pnpm store or bun cache, and the Go module and build caches, keyed on the lockfiles | the host's caches |
 | Shell, Terraform, docs site | the tools only (these jobs run hosted) | (hosted) |
+
+A test job installs the tools of its own language. A Python or TypeScript job
+also installs the package managers of the other languages that have a
+lockfile, because `setup-ci` installs the project of every lockfile at the
+root. The Rust, Go, shell and Terraform jobs install no project.
 
 The Rust tests run with `cargo nextest` and `cargo test --doc`. No file sets a
 cargo target directory: each repository builds into its own `target/`.

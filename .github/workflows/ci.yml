@@ -48,6 +48,7 @@ jobs:
       # The hooks only: this repository has no Rust, Python, JS or Go project of its own.
       parts: '["prek"]'
       cache: true
+      timeout-minutes: 10
 
   # Local: renders an answer set with copier and runs the rendered repository's
   # `just ci`. No shared block does that.
