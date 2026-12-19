@@ -2,7 +2,8 @@
 # .github/workflows/ci.yml has/lacks text. "file+path"/"file-path": the path
 # exists/does not exist in the rendered repository. "has:path:text": the file
 # at path contains text. "desc:text": every package manifest parses and its
-# description equals text.
+# description equals text. "route:job:selector": job takes its runner from
+# selector; the route lines list every routed job.
 +Ruleset: skipped
 -repos/example-org/demo-python/rulesets
 +would copy variable RELEASE_APP_CLIENT_ID
@@ -29,3 +30,7 @@ file-.cargo/config.toml
 ci+uses: actions/cache/restore@
 ci+key: ${{ steps.uv-dir.outputs.prefix }}-${{ hashFiles('uv.lock') }}
 ci+UV_LINK_MODE: ${{ !(!(vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request_target' && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)) && needs.select-light.outputs.self-hosted != 'true') && 'copy' || 'hardlink' }}
+# Pool routing: every routed job and its selector, nothing more.
+route:lint:select-lint
+route:supply-chain:select-light
+route:test-python:select-light
