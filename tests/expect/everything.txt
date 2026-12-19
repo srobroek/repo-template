@@ -22,8 +22,10 @@ file+.github/workflows/docs.yml
 desc:Every language 🚀, a "quoted" word and a back\slash
 holder:Sjors "SR" Robroek
 # Caching (repo-template caching pass).
-ci+prefix=uv-docs-
-ci+$HOME/.bun/install/cache
+ci+command: just docs-build
+ci+runner: bun
+ci+runner: pytest
+ci+command: just test-terraform
 has:.github/workflows/docs.yml:retention-days: 1
 # Pool routing: every routed job and its selector, nothing more.
 route:lint:select-lint

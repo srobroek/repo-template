@@ -9,7 +9,7 @@ set -euo pipefail
 
 set_name=${1:?usage: tests/generate.sh <set> [dest]}
 root=$(cd "$(dirname "$0")/.." && pwd)
-# shellcheck source=tests/lib.sh
+# shellcheck source=lib.sh
 source "$root/tests/lib.sh"
 answers="$root/tests/answers/$set_name.yml"
 expect="$root/tests/expect/$set_name.txt"
@@ -156,9 +156,9 @@ if grep -q '^  changes:' <<<"$ci"; then
   [ "$planned" = "$gated" ] || fail "plan keys $planned differ from the gated jobs $gated"
 fi
 python3 "$root/tests/plan_paths.py" .github/workflows/ci.yml || fail "a planner path filter selects the wrong jobs"
+# mise.toml routes cargo through sccache, so the test job must install it.
 if grep -q '^sccache = ' mise.toml; then
-  pin=$(sed -n 's/^sccache = "\(.*\)"$/\1/p' mise.toml)
-  grep -qE "^ *version: v$pin( |$)" .github/workflows/ci.yml || fail "ci.yml's sccache-action does not install sccache $pin (mise.toml)"
+  grep -qF '"tools": "just rust sccache cargo-nextest"' .github/workflows/ci.yml || fail "ci.yml's test-rust does not install sccache (mise.toml)"
 fi
 
 log "setup-repo.sh against a stub gh"

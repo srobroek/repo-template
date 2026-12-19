@@ -15,5 +15,5 @@ file+infra/main.tf
 -private-vulnerability-reporting
 has:SECURITY.md:only its collaborators can read its issues
 # Caching (repo-template caching pass).
-ci+TF_PLUGIN_CACHE_DIR
+ci+command: just test-terraform
 ci-RUSTC_WRAPPER

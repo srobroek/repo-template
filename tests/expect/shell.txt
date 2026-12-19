@@ -17,4 +17,5 @@ file+CONTRIBUTING.md
 has:SECURITY.md:GitHub private vulnerability reporting
 # Caching (repo-template caching pass).
 ci+  changes:
+ci+command: just test-shell
 ci-actions/cache/restore

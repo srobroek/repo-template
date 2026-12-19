@@ -75,7 +75,7 @@ A copyleft license adds `CONTRIBUTING.md` and a CLA through cla-assistant.io.
 ## CI in a rendered repository
 
 Every workflow starts with the managed-CI header. It calls srobroek/ci-workflows
-at one pinned commit, the one that the `v1.1.0` tag names. A template release
+at one pinned commit, the one that the `v1.2.0` tag names. A template release
 moves the pin, and `copier update` carries it into existing repositories.
 
 - `ci.yml` runs these jobs on every ready pull request, in the merge queue and
@@ -124,47 +124,34 @@ moves the pin, and `copier update` carries it into existing repositories.
 
 ### Caches
 
-Only trusted runs write caches: the nightly and manual runs on `main`, and
-the merge queue. A pull request restores caches and never saves one. Each
-`actions/cache` key holds these parts:
-
-- the OS and the architecture
-- the toolchain version
-- the lockfile hash
-
-When the exact key misses, a restore key falls back to the newest entry for
-the same toolchain.
+The shared `test` workflow runs `actions/setup-ci`, which owns the test jobs'
+caches. Only trusted runs write caches: the nightly run and the merge queue. A
+pull request or a manual run restores caches and never saves one. A key holds
+the OS, the architecture, the toolchain version and the lockfile hash. When the
+exact key misses, a restore key falls back to the newest entry for the same
+toolchain.
 
 | What | On a hosted runner | On a pool runner |
 | --- | --- | --- |
 | mise tools | `jdx/mise-action` cache, keyed on the mise config and the tools the job installs | the same |
-| Shared workflows | `cache: true` on `lint`, `security`, `supply-chain` and `codeql` | the same |
-| Rust | sccache in the GitHub cache (`mozilla-actions/sccache-action`, read-only on pull requests), and `Swatinem/rust-cache` for `target/` and the registry | sccache on the host (`SCCACHE_DIR` from the image), without rust-cache |
-| Python | the uv cache, keyed on `uv.lock` | the host's uv cache, with `UV_LINK_MODE=copy` |
-| TypeScript | the pnpm store (`pnpm-lock.yaml`) or `~/.bun/install/cache` (`bun.lock`) | the host's store |
-| Go | `GOMODCACHE` and `GOCACHE`, keyed on `go.mod` and `go.sum` | the host's caches |
-| Terraform, OpenTofu | `TF_PLUGIN_CACHE_DIR`, keyed on `.terraform.lock.hcl` | (the tests run hosted) |
-| Docs site | the uv cache for `uvx mkdocs`, keyed on the `justfile` | (hosted) |
+| Shared workflows | `cache: true` on `lint`, `security` and `supply-chain`; `codeql` in the nightly run | the same |
+| Rust | `Swatinem/rust-cache` for `target/` and the registry | sccache on the host (`SCCACHE_DIR` from the image), without rust-cache |
+| Python, TypeScript, Go | the uv cache, the pnpm store or bun cache, and the Go module and build caches, keyed on the lockfiles | the host's caches |
+| Shell, Terraform, docs site | the tools only (these jobs run hosted) | (hosted) |
 
-The Rust test job sets `CARGO_INCREMENTAL=0`, `CARGO_TERM_COLOR=always`,
-`CARGO_NET_RETRY=10` and, to build without debug info,
-`CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`. It runs the tests
-with `cargo nextest`. No file sets a cargo target directory: each repository
-builds into its own `target/`.
+A test job installs the tools of its own language. A Python or TypeScript job
+also installs the package managers of the other languages that have a
+lockfile, because `setup-ci` installs the project of every lockfile at the
+root. The Rust, Go, shell and Terraform jobs install no project.
+
+The Rust tests run with `cargo nextest` and `cargo test --doc`. No file sets a
+cargo target directory: each repository builds into its own `target/`.
 
 A rendered Rust `Cargo.toml` sets `[profile.dev] debug = "line-tables-only"`.
 The `test` profile inherits it, which can shrink test binaries compared with
 full debug info. Backtraces keep file and line. To see locals in a debugger,
 set `CARGO_PROFILE_DEV_DEBUG=true` or override the profile in your own
 `.cargo/config.toml`.
-
-CI overrides the profile and builds without debug info, which is smaller and
-links faster than line tables. A panic message still names its file and line,
-because that comes from the panic location. Only backtrace frames lose them. A
-job that needs a symbolised backtrace, such as a crash triage job, sets both
-variables to `line-tables-only`. The value needs Cargo 1.71 or newer. On older
-Cargo, put `debug = 1` in the manifest and set both variables to `1` in that
-job.
 
 GitHub keeps 10 GB of cache per repository. Past that limit it evicts the
 entries with the oldest last use. It also deletes any entry unused for 7

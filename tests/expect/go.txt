@@ -17,7 +17,8 @@ file+go.mod
 file+mkdocs.yml
 file+.github/workflows/docs.yml
 # Caching (repo-template caching pass).
-ci+go env GOMODCACHE GOCACHE
+ci+runner: go
+ci-actions/cache/restore
 # Pool routing: every routed job and its selector, nothing more.
 route:lint:select-lint
 route:supply-chain:select-light

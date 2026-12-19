@@ -87,7 +87,7 @@ departure from a standard) updates this file in the same PR.
   - The docs job runs when `docs/` or `mkdocs.yml` changed.
 {%- endif %}
 {%- endif %}
-- Caches: the nightly run on main{{ ' and the merge queue save' if ctx.merge_queue else ' saves' }} them; pull requests
+- Caches: {{ 'the nightly run and the merge queue save' if ctx.merge_queue else 'the nightly run saves' }} them; pull requests
   only restore. A pool runner uses the host's caches instead of the GitHub
   cache. The `ci.yml` header lists the caches and the 10 GB limit.
 {%- if ctx.is_org %}
