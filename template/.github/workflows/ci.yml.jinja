@@ -8,61 +8,12 @@
 # only the ecosystems whose lockfiles, manifests or workflows changed). The
 # required status check is "ci-gate / verdict".
 #
-# Caches: only trusted runs save them (nightly and manual runs on main{% if ctx.merge_queue %}, and
-# the merge queue{% endif %}); pull requests restore only. On a pool runner the host
-# keeps the caches (the image sets SCCACHE_DIR, UV_CACHE_DIR, the pnpm store
-# and the Go caches), so the GitHub cache steps skip there. GitHub keeps
+# Caches: setup-ci inside the shared test workflow owns them. Only trusted runs
+# save (nightly and manual runs on main{% if ctx.merge_queue %}, and the merge queue{% endif %}); pull requests restore only. On a pool runner
+# the host keeps the caches, so the GitHub cache steps skip there. GitHub keeps
 # 10 GB of cache per repository: it evicts the least recently used entries
 # past that, and any entry unused for 7 days. `gh cache list` shows them, and
 # `gh cache delete` removes a stale one.
-{%- set tools = {
-  'rust': 'just rust cargo-nextest',
-  'python': 'just uv python',
-  'ts': 'just node pnpm' if ctx.pnpm else 'just bun',
-  'go': 'just go golangci-lint',
-  'shell': 'just bats',
-  'terraform': 'just ' ~ iac_tool,
-} %}
-{#- Dependency caches of the test jobs, on hosted runners. `script` prints the
-    cache `path` (one per line) and a key `prefix` (tool, OS, architecture
-    and toolchain version); the key adds the lockfile hash. -#}
-{%- set dep_caches = {
-  'python': {
-    'id': 'uv',
-    'comment': 'uv downloads and builds, keyed on uv.lock.',
-    'script': 'echo "path=$(uv cache dir)"\necho "prefix=uv-$RUNNER_OS-$RUNNER_ARCH-uv$(uv self version --short)-py$(python -c \'import platform; print(platform.python_version())\')"',
-    'files': "'uv.lock'",
-  },
-  'ts': {
-    'id': 'pnpm',
-    'comment': 'The pnpm store, keyed on pnpm-lock.yaml.',
-    'script': 'echo "path=$(pnpm store path --silent)"\necho "prefix=pnpm-$RUNNER_OS-$RUNNER_ARCH-node$(node --version)-pnpm$(pnpm --version)"',
-    'files': "'pnpm-lock.yaml'",
-  } if ctx.pnpm else {
-    'id': 'bun',
-    'comment': 'The bun install cache, keyed on bun.lock.',
-    'script': 'echo "path=$HOME/.bun/install/cache"\necho "prefix=bun-$RUNNER_OS-$RUNNER_ARCH-bun$(bun --version)"',
-    'files': "'bun.lock'",
-  },
-  'go': {
-    'id': 'go',
-    'comment': 'The Go module and build caches, keyed on go.mod and go.sum.',
-    'script': 'echo "path<<EOF"\ngo env GOMODCACHE GOCACHE\necho EOF\necho "prefix=go-$RUNNER_OS-$RUNNER_ARCH-$(go env GOVERSION)"',
-    'files': "'go.mod', 'go.sum'",
-  },
-  'terraform': {
-    'id': 'tf',
-    'comment': 'The provider plugin cache (TF_PLUGIN_CACHE_DIR), keyed on the lock files.',
-    'script': 'dir="$RUNNER_TEMP/terraform-plugins"\nmkdir -p "$dir"\necho "TF_PLUGIN_CACHE_DIR=$dir" >>"$GITHUB_ENV"\necho "path=$dir"\necho "prefix=' ~ ctx.tf ~ '-$RUNNER_OS-$RUNNER_ARCH-$(' ~ ctx.tf ~ ' version -json | jq -r .terraform_version)"',
-    'files': "'**/.terraform.lock.hcl'",
-  },
-  'docs': {
-    'id': 'uv',
-    'comment': 'uv downloads for uvx mkdocs, keyed on the justfile (it pins mkdocs-material).',
-    'script': 'echo "path=$(uv cache dir)"\necho "prefix=uv-docs-$RUNNER_OS-$RUNNER_ARCH-uv$(uv self version --short)"',
-    'files': "'justfile'",
-  },
-} %}
 {#- The planner skips a test job only when every changed file is on a list
     of files that cannot affect that job; any other file (a new config, test
     data, snapshots) runs every test job. A change to the tool pins, the
@@ -113,31 +64,12 @@
 {%- macro class_of(job) -%}
 {%- if job in ns.light %}light{% elif job in ns.heavy %}heavy{% endif -%}
 {%- endmacro %}
-{#- runs-on for a job: under POOL_FORCE the pool labels of its class, else
-    its selector's output, else ubuntu-latest. -#}
-{%- macro routed(job) -%}
-{%- if needs_for(job) %}>-
-      ${{ '{{' }} {{ force_expr }}
-      && fromJSON('{{ pool_labels[class_of(job)] }}')
-      || fromJSON(needs.{{ needs_for(job) }}.outputs.runs-on || '"ubuntu-latest"') {{ '}}' }}
-{%- else %}ubuntu-latest{% endif -%}
-{%- endmacro %}
 {#- The same for a shared workflow's runs-on input, which takes the JSON text. -#}
 {%- macro routed_input(job) -%}
 {%- if needs_for(job) %}>-
         ${{ '{{' }} {{ force_expr }}
         && '{{ pool_labels[class_of(job)] }}'
         || needs.{{ needs_for(job) }}.outputs.runs-on || '"ubuntu-latest"' {{ '}}' }}
-{%- endif -%}
-{%- endmacro %}
-{#- The condition "this job runs on a hosted runner", or empty when the job
-    never routes to the pool. -#}
-{%- macro hosted(job) -%}
-{%- if needs_for(job) %}!({{ force_expr }}) && needs.{{ needs_for(job) }}.outputs.self-hosted != 'true'{% endif -%}
-{%- endmacro %}
-{%- macro if_hosted(job) -%}
-{%- if hosted(job) %}
-        if: {{ ctx.ex(hosted(job)) }}
 {%- endif -%}
 {%- endmacro %}
 {%- macro job_needs(job) -%}
@@ -154,33 +86,6 @@
 {%- else -%}
 {{ ctx.ex('!cancelled() && github.event.pull_request.draft != true') }}
 {%- endif -%}
-{%- endmacro %}
-{#- Restore a dependency cache before the tests; save it after them, on a
-    trusted run when the key missed. -#}
-{%- macro cache_restore(c, job) %}
-      # {{ c.comment }}
-      - id: {{ c.id }}-dir
-{{- if_hosted(job) }}
-        run: |
-          {
-{{ c.script | indent(12, true) }}
-          } >>"$GITHUB_OUTPUT"
-      - id: {{ c.id }}
-{{- if_hosted(job) }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: {{ ctx.ex('steps.' ~ c.id ~ '-dir.outputs.path') }}
-          key: {{ ctx.ex('steps.' ~ c.id ~ '-dir.outputs.prefix') }}-{{ ctx.ex('hashFiles(' ~ c.files ~ ')') }}
-          restore-keys: |
-            {{ ctx.ex('steps.' ~ c.id ~ '-dir.outputs.prefix') }}-
-{%- endmacro %}
-{%- macro cache_save(c, job) %}
-{%- set cond = ((hosted(job) ~ ' && ') if hosted(job) else '') ~ '(' ~ ctx.save_expr ~ ") && steps." ~ c.id ~ ".outputs.cache-hit != 'true'" %}
-      - if: {{ ctx.ex(cond) }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: {{ ctx.ex('steps.' ~ c.id ~ '-dir.outputs.path') }}
-          key: {{ ctx.ex('steps.' ~ c.id ~ '.outputs.cache-primary-key') }}
 {%- endmacro %}
 name: ci
 
@@ -369,59 +274,39 @@ jobs:
   {{ job }}:
 {{- job_needs(job) }}
     if: {{ job_if(job) }}
-    runs-on: {{ routed(job) }}
-    timeout-minutes: 20
     permissions:
       contents: read
+    uses: {{ ctx.uses('test') }}
+    with:
 {%- if l == 'rust' %}
-    env:
-      # No debug info in CI: smaller binaries, faster links. Panic messages
-      # keep file and line. A job that needs a symbolised backtrace overrides
-      # both with line-tables-only.
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
-      CARGO_INCREMENTAL: 0
-      CARGO_NET_RETRY: 10
-      CARGO_TERM_COLOR: always
-      RUSTC_WRAPPER: sccache
-      # Hosted runners keep sccache in the GitHub cache, read-only on pull
-      # requests; a pool runner keeps it on the host (SCCACHE_DIR).
-      SCCACHE_GHA_ENABLED: {{ ctx.ex(hosted(job)) if hosted(job) else '"true"' }}
-      SCCACHE_GHA_RW_MODE: {{ ctx.ex("(" ~ ctx.save_expr ~ ") && 'READ_WRITE' || 'READ_ONLY'") }}
-{%- elif l == 'python' and hosted(job) %}
-    env:
-      # The pool's uv cache is on another filesystem than the checkout.
-      UV_LINK_MODE: {{ ctx.ex("!(" ~ hosted(job) ~ ") && 'copy' || 'hardlink'") }}
+      runner: nextest
+      doctests: true
+      setup: '{"tools": "rust"}'
+{%- elif l == 'python' %}
+      runner: pytest
+      setup: '{"tools": "uv python"}'
+{%- elif l == 'ts' and ctx.pnpm %}
+      runner: vitest
+      setup: '{"tools": "node pnpm"}'
+{%- elif l == 'ts' %}
+      runner: bun
+      setup: '{"tools": "bun"}'
+{%- elif l == 'go' %}
+      runner: go
+      setup: '{"tools": "go"}'
+{%- elif l == 'shell' %}
+      # The shell and Terraform tests have no native runner: the recipe is the contract.
+      runner: custom
+      command: just test-shell
+      setup: '{"tools": "just bats"}'
+{%- else %}
+      runner: custom
+      command: just test-terraform
+      setup: '{"tools": "just {{ ctx.tf }}"}'
 {%- endif %}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          install_args: {{ tools[l] }}
-          cache_save: {{ ctx.ex(ctx.save_expr) }}
-{%- if l == 'rust' %}
-      # sccache for the compiler, rust-cache for target/ and the registry.
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-{{- if_hosted(job) }}
-        with:
-          version: v0.21.0 # the sccache pin in mise.toml
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-{{- if_hosted(job) }}
-        with:
-          save-if: {{ ctx.ex(ctx.save_expr) }}
-{%- endif %}
-{%- if l in dep_caches %}
-{{- cache_restore(dep_caches[l], job) }}
-{%- endif %}
-      - run: just test-{{ l }}
-{%- if l == 'rust' %}
-      - if: {% raw %}${{ !cancelled() }}{% endraw %}
-        run: sccache --show-stats
-{%- endif %}
-{%- if l in dep_caches %}
-{{- cache_save(dep_caches[l], job) }}
+      timeout-minutes: 20
+{%- if routed_input(job) %}
+      runs-on: {{ routed_input(job) }}
 {%- endif %}
 {%- endfor %}
 {%- if docs_site %}
@@ -429,22 +314,18 @@ jobs:
   docs:
 {{- job_needs('docs') }}
     if: {{ job_if('docs') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          install_args: just uv
-          cache_save: {{ ctx.ex(ctx.save_expr) }}
-{{- cache_restore(dep_caches['docs'], 'docs') }}
-      - run: just docs-build
-{{- cache_save(dep_caches['docs'], 'docs') }}
+    uses: {{ ctx.uses('test') }}
+    with:
+      # The docs build has no test runner: the recipe is the contract.
+      runner: custom
+      command: just docs-build
+      name: docs
+      setup: '{"tools": "just uv"}'
+      timeout-minutes: 10
 {%- endif %}
+
 
   # The only required check. It fails on a draft, and unless every job above
   # succeeded{% if ns.planned %} or was skipped by the plan{% endif %}. It does not need the selectors: routing is

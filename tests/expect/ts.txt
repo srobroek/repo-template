@@ -19,6 +19,6 @@ file-bun.lock
 desc:TypeScript tool
 holder:Sjors Robroek
 # Caching (repo-template caching pass).
-ci+pnpm store path --silent
+ci+runner: vitest
 ci-self-hosted
 ci-UV_LINK_MODE

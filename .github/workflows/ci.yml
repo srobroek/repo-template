@@ -2,11 +2,13 @@
 ---
 # The template's own CI. Each job renders answer sets and runs the rendered
 # repository's `just ci`, so a green run means a new repository starts green.
-# The rendered callers pin srobroek/ci-workflows v1.1.0. The tests check each
+# The rendered callers pin srobroek/ci-workflows v1.2.0. The tests check each
 # call against the interface of the workflow at that commit (tests/callers.py),
 # and `just ci` runs actionlint, zizmor and pinact on the rendered workflows.
-# The required status check is "ci-gate". srobroek is a personal account: no
-# pool routing (hosted only).
+# The required status check is "ci-gate / verdict". srobroek is a personal
+# account: no pool routing (hosted only). `lint` and `ci-gate` call the shared
+# workflows. `generate` and `update` stay local: they render this template
+# with copier, which no shared block covers.
 #
 # Caches: runs on main (push, the weekly run, a manual run) save them; pull
 # requests only restore, so a change under review never writes an entry that
@@ -38,33 +40,17 @@ concurrency:
 
 jobs:
   lint:
-    if: ${{ github.event.pull_request.draft != true }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
-      # The hook environments, keyed on the hook pins.
-      - id: prek
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/prek
-          key: prek-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.pre-commit-config.yaml', 'mise.toml') }}
-          restore-keys: |
-            prek-${{ runner.os }}-${{ runner.arch }}-
-      - run: just lint
-      - if: ${{ github.ref == 'refs/heads/main' && steps.prek.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/prek
-          key: ${{ steps.prek.outputs.cache-primary-key }}
+    uses: srobroek/ci-workflows/.github/workflows/lint.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    with:
+      # The hooks only: this repository has no Rust, Python, JS or Go project of its own.
+      parts: '["prek"]'
+      cache: true
 
+  # Local: renders an answer set with copier and runs the rendered repository's
+  # `just ci`. No shared block does that.
   generate:
     if: ${{ github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
@@ -138,6 +124,7 @@ jobs:
             ~/.bun/install/cache
           key: ${{ steps.gen.outputs.cache-primary-key }}
 
+  # Local: tests `copier update` against a rendered repository.
   update:
     if: ${{ github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
@@ -172,14 +159,8 @@ jobs:
   ci-gate:
     if: ${{ always() }}
     needs: [lint, generate, update]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
     permissions: {}
-    steps:
-      - if: ${{ github.event.pull_request.draft == true }}
-        run: |
-          echo "::error::draft PR: CI did not run. Mark the PR ready for review."
-          exit 1
-      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
-        with:
-          jobs: ${{ toJSON(needs) }}
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    with:
+      needs: ${{ toJSON(needs) }}
+      plan-adapter: none
