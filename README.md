@@ -156,8 +156,9 @@ CI overrides the profile and builds without debug info, which is smaller and
 links faster than line tables. A panic message still names its file and line,
 because that comes from the panic location. Only backtrace frames lose them. A
 job that needs a symbolised backtrace, such as a crash triage job, sets both
-variables to `line-tables-only`. The value needs Cargo 1.71 or newer; on older
-Cargo, set `debug = 1` in the manifest instead.
+variables to `line-tables-only`. The value needs Cargo 1.71 or newer. On older
+Cargo, put `debug = 1` in the manifest and set both variables to `1` in that
+job.
 
 GitHub keeps 10 GB of cache per repository. Past that limit it evicts the
 entries with the oldest last use. It also deletes any entry unused for 7
