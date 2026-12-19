@@ -150,7 +150,8 @@ to `target/debug`. Backtraces keep file and line. To see locals in a debugger,
 set `CARGO_PROFILE_DEV_DEBUG=true` or override the profile in your own
 `.cargo/config.toml`. A repository that cannot change its manifest can set
 `CARGO_PROFILE_DEV_DEBUG=line-tables-only` and `CARGO_PROFILE_TEST_DEBUG=line-tables-only`
-in the CI job environment.
+in the CI job environment. The value needs Cargo 1.71 or newer; on older Cargo, use
+`debug = 1` in the manifest or set both variables to `1`.
 
 GitHub keeps 10 GB of cache per repository. Past that limit it evicts the
 entries with the oldest last use. It also deletes any entry unused for 7

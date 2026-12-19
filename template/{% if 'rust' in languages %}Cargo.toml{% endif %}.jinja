@@ -11,8 +11,8 @@ publish = false
 
 [dependencies]
 
-# Line tables keep file:line in backtraces and panics, and make test binaries
-# several times smaller. For locals in a debugger, set CARGO_PROFILE_DEV_DEBUG=true.
+# Line tables keep file:line in backtraces and panics, and can shrink test
+# binaries compared with full debug info. For locals in a debugger, set CARGO_PROFILE_DEV_DEBUG=true.
 [profile.dev]
 debug = "line-tables-only"
 
