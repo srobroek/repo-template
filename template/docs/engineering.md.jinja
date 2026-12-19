@@ -34,7 +34,8 @@ departure from a standard) updates this file in the same PR.
 | Docs site | mkdocs-material through uvx, on GitHub Pages | `justfile` |
 {%- endif %}
 | CI | thin callers of srobroek/ci-workflows | `.github/workflows/` |
-| Releases | release-please through the org release App | `release-please-config.json` |
+| Test tiers | pull request, merge queue and heavy; the heavy suites are `just test-heavy` | `justfile`, `.github/workflows/heavy.yml` |
+| Releases | release-please through the org release App{{ '; a release candidate gates each release' if require_rc else '' }} | `release-please-config.json`, `.github/release-families.yml` |
 | Dependencies | Renovate, shared preset | `renovate.json` |
 | Licence data | REUSE | `REUSE.toml`, `LICENSES/` |
 
@@ -68,12 +69,17 @@ departure from a standard) updates this file in the same PR.
 | `just lint` | every prek hook on every file |
 | `just check` | project-wide checks (compilers, type checkers); CI's shared lint runs it |
 | `just test` | every test suite |
+| `just test-heavy` | the heavy test tier, T3 (suites that a pull request cannot afford); `test` and `ci` skip it |
 | `just ci` | `lint`, `check` and `test` |
+{%- if require_rc %}
+| `just dist VERSION` | builds the release assets into `dist/` for a release candidate |
+{%- endif %}
 
 ## CI
 
 - `ci.yml`: the shared lint, security, supply-chain and secrets workflows,
-  this repository's test jobs, and `ci-gate`. The shared checks run on every
+  this repository's test jobs, the `plan` and `heavy` jobs of the heavy tier,
+  and `ci-gate`. The shared checks run on every
   ready pull request{{ ', in the merge queue' if ctx.merge_queue else '' }} and nightly. `ci-gate / verdict` is the only required check.
 {%- if ctx.test_languages or docs_site %}
 - On a pull request, the `changes` job plans the jobs below. A change to
@@ -99,18 +105,83 @@ departure from a standard) updates this file in the same PR.
   hosted.
 {%- endif %}
 - `nightly.yml`: the full supply-chain audit, the security scan and the
-  history secret scan{{ ', plus CodeQL and the SARIF upload' if ctx.public else '' }}.
+  history secret scan{{ ', plus CodeQL and the SARIF upload' if ctx.public else '' }}. Its `since`, `plan` and `heavy` jobs run the heavy
+  tier on a night with new commits; the audits never wait for them.
+- `heavy.yml`: the heavy test tier, called by `ci.yml`, `nightly.yml`{{ ' and `release.yml`' if require_rc else '' }}.
 - `release-please.yml`: the release PR and the GitHub release, through the
-  release App.
+  release App.{{ ' Run with `rc` ticked, it cuts a release candidate.' if require_rc else '' }}
+- `rc-gate.yml`: the `release/rc-gate` status on release PRs{{ ' and merge-queue heads' if ctx.merge_queue else '' }}.
+{%- if require_rc %}
+- `release.yml`: the run of a release candidate tag (build, attest, stage,
+  verify, publish).
+{%- endif %}
 - `pr-title.yml`: the Conventional Commit title check.
 {%- if docs_site %}
 - `docs.yml`: builds the site from main and deploys it to Pages.
 {%- endif %}
+
 {%- if not ctx.rulesets %}
 
 This is a private repository. On GitHub Free it has no rulesets, so nothing
 blocks a merge on a red `ci-gate`: check the PR's checks before you merge.
 {%- endif %}
+
+## Test tiers
+
+CI splits the tests into three tiers
+([test tiers](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md)).
+
+- **Pull request (T1):** lint, the type checkers, the build and the unit
+  tests. The `changes` job skips the test jobs that a change cannot affect.
+- **Queue (T2):** {% if ctx.merge_queue %}the merge queue runs `ci.yml` again on the merge commit, without the
+  heavy tier. Lint stays in that run on purpose. The shared lint workflow
+  runs `just check`, which holds the type checkers and compilers, and they must
+  pass on the merge commit.{% else %}this repository has no merge queue, so the pull request run covers it.{% endif %}
+- **Heavy (T3):** the suites that need real external environments, other
+  operating systems, long fuzz runs or slow end-to-end tests. Put their
+  commands in `just test-heavy`. `.github/workflows/heavy.yml` runs that recipe
+  and ends in the gate job `heavy-gate`. Every caller names its job `heavy`, so
+  the gate shows up as `heavy / heavy-gate`.
+
+The heavy tier runs in these cases:
+
+- a pull request with the `ci:heavy` label, once it is ready for review
+  (`ci.yml` listens for `labeled`);
+- a manual run of `ci.yml`;
+- a night with a commit since the last successful nightly (`nightly.yml`). The
+  scheduled run of `ci.yml` never starts it, so the tier runs once a night;
+{%- if require_rc %}
+- the run of a release candidate (`release.yml`). A release PR does not run it:
+  `release-pr-heavy` is false in `ci.yml`.
+{%- else %}
+- a release PR (`ci.yml`). The `release/rc-gate` status waits for the result.
+{%- endif %}
+
+`heavy-gate` fails unless every heavy job succeeded, so a skipped suite fails
+it. `ci-gate` accepts a skipped `heavy` job when the plan left it out. The `heavy` job takes its runner from the plan job, so `POOL_FORCE`
+does not apply to it.
+
+Record a departure from these tiers in the list under "Standards and
+departures".
+
+## Releases
+
+- release-please opens the release PR and creates the stable release.
+{%- if require_rc %}
+- `require_rc` is on. `release.yml` runs on the tag of a release candidate,
+  `vX.Y.Z-rc.N`, and never on a stable tag. Run the `release-please` workflow
+  with `rc` ticked to cut one from the open release PR.
+- The candidate's run builds the assets with `just dist`, runs the heavy tier
+  and stages the prerelease. It publishes when the heavy tier and the
+  staged-release gate pass. `.github/release-assets/{{ project_name }}.txt`
+  lists the assets.
+{%- else %}
+- `require_rc` is off. The heavy tier runs on the release PR, and
+  `release/rc-gate` waits for it.
+{%- endif %}
+- `.github/release-families.yml` names the tag families and the heavy gate.
+  `rc-gate.yml` posts the `release/rc-gate` status. Make it a required check
+  after its first passing verdict. `scripts/setup-repo.sh` explains how.
 
 ## Standards and departures
 
