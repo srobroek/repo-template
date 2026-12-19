@@ -1,0 +1,31 @@
+---
+# The tag-family table of srobroek/ci-workflows: what a release tag looks like,
+# and which gates a release needs. rc-gate.yml reads it through the API at the
+# default branch{% if require_rc %}, as do release-candidate.yml and the release actions{% endif %}.
+version: 1
+base-branch: main
+# The heavy test tier blocks every release. This is its gate job's name in
+# {{ 'release.yml and ' if require_rc else '' }}ci.yml, and the workflow that runs it on a release PR.
+heavy:
+  job: "heavy / heavy-gate"
+  workflow: .github/workflows/ci.yml
+components:
+  - name: {{ project_name }}
+    path: "."
+{%- if require_rc %}
+    # A release candidate (vX.Y.Z-rc.N) gates each release: release.yml runs
+    # on its tag, and rc-gate certifies it. Cut one from the Actions tab: run
+    # release-please with rc.
+    require-rc: true
+    families:
+      - {kind: stable, prefix: ""}
+      - {kind: rc, prefix: "", cut: true, push: "v[0-9]*-rc.[1-9]*"}
+    gates:
+      required:
+        - {id: staged, name: "release / gate staged", evidence: true}
+{%- else %}
+    # No release candidate: the heavy test tier runs on the release PR instead.
+    require-rc: false
+    families:
+      - {kind: stable, prefix: ""}
+{%- endif %}

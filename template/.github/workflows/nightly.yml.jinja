@@ -5,6 +5,11 @@
 # the whole-history secret scan. Supply chain and security detect the
 # languages from the files present. With `cache: true` the shared workflows
 # cache their tools and vulnerability databases; this run on main saves them.
+# The heavy test tier, T3, also runs here, but only on a night with a commit
+# since the last successful nightly: `since` reads that, `plan` decides, and
+# `heavy` calls heavy.yml. The audit and cache jobs never wait for them, and
+# they run every night. A heavy failure names the commit range in the `since`
+# step summary.
 {%- if ctx.public %} CodeQL runs here (the shared codeql.yml refuses other
 # events), and every SARIF artifact goes to code scanning.
 {%- else %} Private repositories on GitHub Free have no code
@@ -24,6 +29,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  since:
+    permissions:
+      contents: read
+      actions: read
+    uses: {{ ctx.uses('nightly-since') }}
+
+  plan:
+    needs: since
+    if: {% raw %}${{ !cancelled() }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('plan') }}
+    with:
+      nightly-changed: {% raw %}${{ needs.since.outputs.changed }}{% endraw %}
+      lanes: '{{ ctx.heavy_lanes }}'
+      contracts: none
+      bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
+      blacksmith-enabled: {% raw %}${{ vars.BLACKSMITH_ENABLED }}{% endraw %}
+    secrets:
+      RUNNER_SELECT_APP_KEY: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
+
+  heavy:
+    needs: plan
+    if: {% raw %}${{ !cancelled() && needs.plan.outputs.heavy == 'true' }}{% endraw %}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/heavy.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+    with:
+      runs-on: {% raw %}${{ needs.plan.outputs.runs-on-heavy }}{% endraw %}
+
   supply-chain:
     permissions:
       contents: read

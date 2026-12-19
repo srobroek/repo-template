@@ -38,6 +38,9 @@ refuses "a Python keyword as the import package" \
   --data 'languages=["python"]' --data python_package=async
 refuses "an organization as the code owner without a team" --data code_owner=@
 refuses "a malformed security contact" --data security_contact=nobody
+refuses "release candidates in a private repository" \
+  --data visibility=private --data require_rc=true
+render --data visibility=private --data require_rc=false || fail "a private render without release candidates failed"
 
 render --data project_name=range --data 'languages=["go"]' || fail "the Go render failed"
 grep -qx 'package rangepkg' "$scratch/r$n/greeting.go" || fail "a Go keyword became the package name"

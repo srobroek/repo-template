@@ -1,0 +1,6 @@
+# The release assets of a release candidate, one name per line (release-publish
+# reads it at the default branch). {version}, {pep440} and {tag} are placeholders.
+# `just dist` builds the tarball; attest writes the SBOM and SHA256SUMS.
+{{ project_name }}-{version}.tar.gz
+{{ project_name }}-{version}.tar.gz.spdx.json
+SHA256SUMS

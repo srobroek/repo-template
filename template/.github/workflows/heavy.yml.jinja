@@ -1,0 +1,59 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# The heavy test tier, T3 (https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md).
+# Suites that need real external environments, cross-OS legs, long fuzz runs
+# and slow end-to-end tests go here, not in the pull request run.
+#
+# Callers: ci.yml (the `ci:heavy` label, a manual run{% if not require_rc %}, a release PR{% endif %}), nightly.yml
+# (a night with new commits){% if require_rc %} and release.yml (a release candidate){% endif %}. Each calls this file from a job
+# with the id `heavy`, so GitHub names the gate job `heavy / heavy-gate`.
+# .github/release-families.yml and the rc-gate status read that name.
+#
+# `suites` runs `just test-heavy`. Add a suite as that recipe's body, or as one
+# more job under `jobs:` that `heavy-gate` lists in its `needs`.
+name: heavy
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        description: JSON runs-on of the heavy jobs; the caller passes the plan's routing (the pool when idle, else the fallback).
+        type: string
+        default: '"ubuntu-latest"'
+
+permissions: {}
+
+jobs:
+  suites:
+    runs-on: {% raw %}${{ fromJSON(inputs.runs-on) }}{% endraw %}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      # A pull request run tests the head commit: rc-gate compares the tree of
+      # the head, not the tree of the merge commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: {% raw %}${{ github.event.pull_request.head.sha || github.sha }}{% endraw %}
+          persist-credentials: false
+      # Install the tools that the suites need, in install_args.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: just
+          cache_save: {{ ctx.ex(ctx.save_expr) }}
+      - run: just test-heavy
+
+  # A plain job, not a call to ci-gate.yml: a nested call would name the job
+  # `heavy / heavy-gate / verdict`, and rc-gate looks for `heavy / heavy-gate`.
+  # It fails unless every job it needs succeeded, so a skipped suite fails it.
+  heavy-gate:
+    if: {% raw %}${{ always() }}{% endraw %}
+    needs: [suites]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          NEEDS: {% raw %}${{ toJSON(needs) }}{% endraw %}
+        run: jq -e 'to_entries | all(.value.result == "success")' <<<"$NEEDS"
