@@ -1,0 +1,52 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# Posts the `release/rc-gate` commit status on release PRs{% if ctx.merge_queue %} and merge-queue heads{% endif %}, and
+# certifies release candidates. The status reads the heavy test tier's result:
+{%- if require_rc %}
+# the certificate of a release candidate (release.yml) requires `heavy / heavy-gate`.
+{%- else %}
+# on a release PR, the `heavy / heavy-gate` job of the ci.yml run on its head.
+{%- endif %}
+# Make `release/rc-gate` a required check after its first passing verdict (see
+# scripts/setup-repo.sh). It runs as the release App (vars.RELEASE_APP_CLIENT_ID,
+# secrets.RELEASE_APP_PRIVATE_KEY, vars.RELEASE_APP_BOT_LOGIN); the App needs
+# `checks: write` and `statuses: write`. It never checks out this repository's
+# code, so `pull_request_target` is safe here.
+# https://github.com/srobroek/ci-workflows/blob/main/docs/rc-gate.md
+name: rc-gate
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] (the called workflow checks out no code)
+    types: [opened, synchronize, reopened, ready_for_review]
+{%- if ctx.merge_queue %}
+  merge_group:
+    types: [checks_requested]
+{%- endif %}
+  workflow_run: # zizmor: ignore[dangerous-triggers] (the called workflow checks out no code)
+    # {{ 'release: the candidate runs. ' if require_rc else '' }}ci: the PR workflow that runs the heavy tier on a release PR.
+    workflows: [{{ 'release, ' if require_rc else '' }}ci]
+    types: [in_progress, completed]
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: Release run to certify (owner recovery)
+        required: false
+
+permissions: {}
+
+jobs:
+  rc-gate:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      checks: read
+      statuses: read
+    uses: {{ ctx.uses('rc-gate') }}
+    with:
+      app-client-id: {% raw %}${{ vars.RELEASE_APP_CLIENT_ID }}{% endraw %}
+      bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
+      run-id: {% raw %}${{ inputs.run-id || '' }}{% endraw %}
+    secrets:
+      app-private-key: {% raw %}${{ secrets.RELEASE_APP_PRIVATE_KEY }}{% endraw %}

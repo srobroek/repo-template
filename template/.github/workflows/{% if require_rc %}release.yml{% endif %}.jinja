@@ -1,0 +1,234 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{#- Steps that several jobs repeat. A macro renders at the indent of a step. -#}
+{%- macro checkout() %}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+{%- endmacro %}
+{%- macro uv() %}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.16"
+          enable-cache: false
+{%- endmacro %}
+{%- macro app_token() %}
+      - name: Release App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: {% raw %}${{ vars.RELEASE_APP_CLIENT_ID }}{% endraw %}
+          private-key: {% raw %}${{ secrets.RELEASE_APP_PRIVATE_KEY }}{% endraw %}
+          permission-contents: write
+{%- endmacro -%}
+{{ ctx.header }}
+---
+# The release candidate's run. It starts on the tag that the `cut` job of
+# release-please.yml pushes (vX.Y.Z-rc.N) and does not start on a stable tag:
+# release-please owns the stable release. The jobs run in this order:
+#
+#   classify -> provenance -> dist -> attest -> stage -> gate -> publish
+#                   \-> plan -> heavy ------------------------/
+#
+# `classify` runs before any job sees a secret. `heavy` is the heavy test tier
+# (heavy.yml): publish waits for it, and rc-gate certifies the candidate only
+# when `heavy / heavy-gate` and `release / gate staged` passed. The assets come
+# from `just dist` and are listed in .github/release-assets/{{ project_name }}.txt.
+# The release App stages and publishes the prerelease (vars.RELEASE_APP_CLIENT_ID,
+# secrets.RELEASE_APP_PRIVATE_KEY, vars.RELEASE_APP_BOT_LOGIN).
+name: release
+
+on:
+  push:
+    tags: ["v[0-9]*-rc.[1-9]*"]
+
+permissions: {}
+
+concurrency:
+  group: {% raw %}release-${{ github.ref_name }}{% endraw %}
+  cancel-in-progress: false
+
+jobs:
+  classify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+{{- checkout() }}
+{{- uv() }}
+      - name: release-provenance / classify
+        uses: {{ ctx.action('release-provenance') }}
+        with:
+          mode: classify
+          bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
+
+  provenance:
+    needs: classify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    outputs:
+      stamp-version: {% raw %}${{ steps.p.outputs.stamp-version }}{% endraw %}
+    steps:
+{{- checkout() }}
+{{- uv() }}
+      - name: release-provenance / production
+        id: p
+        uses: {{ ctx.action('release-provenance') }}
+        with:
+          mode: production
+          bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
+
+  # Routing for the heavy tier: plan.yml turns the heavy tier on for a
+  # candidate tag.
+  plan:
+    needs: classify
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('plan') }}
+    with:
+      lanes: '{{ ctx.heavy_lanes }}'
+      contracts: none
+      blacksmith-enabled: {% raw %}${{ vars.BLACKSMITH_ENABLED }}{% endraw %}
+    secrets:
+      RUNNER_SELECT_APP_KEY: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
+
+  # A nested call, so GitHub names the gate job `heavy / heavy-gate`, the
+  # families file's heavy.job.
+  heavy:
+    needs: [provenance, plan]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/heavy.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+    with:
+      runs-on: {% raw %}${{ needs.plan.outputs.runs-on-heavy }}{% endraw %}
+
+  dist:
+    needs: provenance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+{{- checkout() }}
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: just
+          # A release run builds what it publishes, so it reads no cache.
+          cache: false
+      - name: version-stamp
+        uses: {{ ctx.action('version-stamp') }}
+        with:
+          version: {% raw %}${{ needs.provenance.outputs.stamp-version }}{% endraw %}
+      - name: just dist
+        env:
+          VERSION: {% raw %}${{ needs.provenance.outputs.stamp-version }}{% endraw %}
+        run: just dist "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: final-source-any
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
+
+  attest:
+    needs: dist
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+{{- checkout() }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: final-source-any
+          path: dist
+      - name: setup-ci
+        uses: {{ ctx.action('setup-ci') }}
+        with:
+          tools: aqua:anchore/syft@1.58.0
+          install: none
+      - name: attest
+        uses: {{ ctx.action('attest') }}
+        with:
+          dist-dir: dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
+
+  stage:
+    needs: attest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+{{- checkout() }}
+{{- uv() }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+{{- app_token() }}
+      - name: release-publish / stage
+        uses: {{ ctx.action('release-publish') }}
+        with:
+          mode: stage
+          token: {% raw %}${{ steps.app.outputs.token }}{% endraw %}
+          bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
+
+  # The required gate of the candidate (the families file's gates.required).
+  # It downloads the staged release and checks it; its evidence goes to the
+  # certificate.
+  gate:
+    name: release / gate staged
+    needs: stage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+{{- checkout() }}
+{{- uv() }}
+{{- app_token() }}
+      - name: release-publish / verify
+        uses: {{ ctx.action('release-publish') }}
+        with:
+          mode: verify
+          token: {% raw %}${{ steps.app.outputs.token }}{% endraw %}
+          bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
+          gate: staged
+          # Replace it with a check that runs the built asset.
+          smoke-command: tar -tzf "$CIWF_STAGED_DIR/{{ project_name }}-$CIWF_VERSION.tar.gz" >/dev/null
+
+  publish:
+    needs: [gate, heavy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+{{- checkout() }}
+{{- uv() }}
+{{- app_token() }}
+      - name: release-publish / publish
+        uses: {{ ctx.action('release-publish') }}
+        with:
+          mode: publish
+          token: {% raw %}${{ steps.app.outputs.token }}{% endraw %}
+          bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
+      - name: release-publish / public
+        uses: {{ ctx.action('release-publish') }}
+        with:
+          mode: public
+          token: {% raw %}${{ github.token }}{% endraw %}
+          bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}

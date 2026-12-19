@@ -10,21 +10,43 @@
 # This repository needs repo-level copies of the variables and the secret
 # (scripts/setup-repo.sh copies them).
 {%- endif %}
+{%- if require_rc %}
+#
+# Release candidates gate every release (.github/release-families.yml). Run
+# this workflow by hand with `rc` ticked to cut one: the `cut` job tags the
+# head of the open release PR as vX.Y.Z-rc.N, and release.yml runs on that tag.
+# The release PR merges after rc-gate certifies the candidate.
+{%- endif %}
 name: release-please
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+{%- if require_rc %}
+    inputs:
+      rc:
+        description: Cut a release candidate from the open release PR
+        type: boolean
+        default: false
+{%- endif %}
 
 permissions: {}
 
 concurrency:
+{%- if require_rc %}
+  # A cut never waits behind, or replaces, a release-please run.
+  group: release-please{% raw %}${{ inputs.rc && '-cut' || '' }}{% endraw %}
+{%- else %}
   group: release-please
+{%- endif %}
   cancel-in-progress: false
 
 jobs:
   release-please:
+{%- if require_rc %}
+    if: {% raw %}${{ !inputs.rc }}{% endraw %}
+{%- endif %}
     permissions:
       contents: write
       pull-requests: write
@@ -34,3 +56,18 @@ jobs:
       bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
     secrets:
       app-private-key: {% raw %}${{ secrets.RELEASE_APP_PRIVATE_KEY }}{% endraw %}
+{%- if require_rc %}
+
+  cut:
+    if: {% raw %}${{ github.event_name == 'workflow_dispatch' && inputs.rc }}{% endraw %}
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: {{ ctx.uses('release-candidate') }}
+    with:
+      app-client-id: {% raw %}${{ vars.RELEASE_APP_CLIENT_ID }}{% endraw %}
+      bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
+      component: {{ project_name }}
+    secrets:
+      app-private-key: {% raw %}${{ secrets.RELEASE_APP_PRIVATE_KEY }}{% endraw %}
+{%- endif %}
