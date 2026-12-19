@@ -143,8 +143,8 @@ the same toolchain.
 The Rust test job sets `CARGO_INCREMENTAL=0`, `CARGO_TERM_COLOR=always`,
 `CARGO_NET_RETRY=10` and, to build without debug info,
 `CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`. It runs the tests
-with `cargo nextest`. No file sets a
-cargo target directory: each repository builds into its own `target/`.
+with `cargo nextest`. No file sets a cargo target directory: each repository
+builds into its own `target/`.
 
 A rendered Rust `Cargo.toml` sets `[profile.dev] debug = "line-tables-only"`.
 The `test` profile inherits it, which can shrink test binaries compared with
@@ -156,8 +156,8 @@ CI overrides the profile and builds without debug info, which is smaller and
 links faster than line tables. A panic message still names its file and line,
 because that comes from the panic location. Only backtrace frames lose them. A
 job that needs a symbolised backtrace, such as a crash triage job, sets both
-variables to `line-tables-only` (to `1` before Cargo 1.71, which lacks the
-value).
+variables to `line-tables-only`. The value needs Cargo 1.71 or newer; on older
+Cargo, set `debug = 1` in the manifest instead.
 
 GitHub keeps 10 GB of cache per repository. Past that limit it evicts the
 entries with the oldest last use. It also deletes any entry unused for 7
