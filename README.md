@@ -145,8 +145,8 @@ The Rust test job sets `CARGO_INCREMENTAL=0`, `CARGO_TERM_COLOR=always` and
 cargo target directory: each repository builds into its own `target/`.
 
 A rendered Rust `Cargo.toml` sets `[profile.dev] debug = "line-tables-only"`. The
-`test` profile inherits it, so test binaries stay small and CI jobs write less
-to `target/debug`. Backtraces keep file and line. To see locals in a debugger,
+`test` profile inherits it, which can shrink test binaries compared with full
+debug info. Backtraces keep file and line. To see locals in a debugger,
 set `CARGO_PROFILE_DEV_DEBUG=true` or override the profile in your own
 `.cargo/config.toml`. A repository that cannot change its manifest can set
 `CARGO_PROFILE_DEV_DEBUG=line-tables-only` and `CARGO_PROFILE_TEST_DEBUG=line-tables-only`
