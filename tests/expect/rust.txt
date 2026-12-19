@@ -23,7 +23,6 @@ ci+min-idle: 1 # one call for the light jobs: supply-chain
 ci+min-idle: 1 # one call per heavy job: lint
 ci+min-idle: 1 # one call per heavy job: test-rust
 ci+if: ${{ vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true }}
-ci+&& fromJSON('["self-hosted","linux","x64","pool-x86-large"]')
 ci+&& '["self-hosted","linux","x64","pool-x86-large"]'
 ci+&& '["self-hosted","linux","x64","pool-x86"]'
 ci+merge_group:

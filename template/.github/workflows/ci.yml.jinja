@@ -281,7 +281,8 @@ jobs:
 {%- if l == 'rust' %}
       runner: nextest
       doctests: true
-      setup: '{"tools": "rust"}'
+      # mise.toml routes cargo through sccache, so the tool list names it.
+      setup: '{"tools": "rust sccache"}'
 {%- elif l == 'python' %}
       runner: pytest
       setup: '{"tools": "uv python"}'
