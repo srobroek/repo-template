@@ -355,6 +355,11 @@ jobs:
       contents: read
 {%- if l == 'rust' %}
     env:
+      # No debug info in CI: smaller binaries, faster links. Panic messages
+      # keep file and line. A job that needs a symbolised backtrace overrides
+      # both with line-tables-only.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
       CARGO_INCREMENTAL: 0
       CARGO_NET_RETRY: 10
       CARGO_TERM_COLOR: always

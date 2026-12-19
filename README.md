@@ -140,9 +140,11 @@ the same toolchain.
 | Terraform, OpenTofu | `TF_PLUGIN_CACHE_DIR`, keyed on `.terraform.lock.hcl` | (the tests run hosted) |
 | Docs site | the uv cache for `uvx mkdocs`, keyed on the `justfile` | (hosted) |
 
-The Rust test job sets `CARGO_INCREMENTAL=0`, `CARGO_TERM_COLOR=always` and
-`CARGO_NET_RETRY=10`, and runs the tests with `cargo nextest`. No file sets a
-cargo target directory: each repository builds into its own `target/`.
+The Rust test job sets `CARGO_INCREMENTAL=0`, `CARGO_TERM_COLOR=always`,
+`CARGO_NET_RETRY=10` and, to build without debug info,
+`CARGO_PROFILE_DEV_DEBUG=0` and `CARGO_PROFILE_TEST_DEBUG=0`. It runs the tests
+with `cargo nextest`. No file sets a cargo target directory: each repository
+builds into its own `target/`.
 
 A rendered Rust `Cargo.toml` sets `[profile.dev] debug = "line-tables-only"`.
 The `test` profile inherits it, which can shrink test binaries compared with
@@ -150,11 +152,13 @@ full debug info. Backtraces keep file and line. To see locals in a debugger,
 set `CARGO_PROFILE_DEV_DEBUG=true` or override the profile in your own
 `.cargo/config.toml`.
 
-A repository that cannot change its manifest can set both
-`CARGO_PROFILE_DEV_DEBUG` and `CARGO_PROFILE_TEST_DEBUG` to
-`line-tables-only` in the CI job environment. The value needs Cargo 1.71 or
-newer; on older Cargo, use `debug = 1` in the manifest or set both variables
-to `1`.
+CI overrides the profile and builds without debug info, which is smaller and
+links faster than line tables. A panic message still names its file and line,
+because that comes from the panic location. Only backtrace frames lose them. A
+job that needs a symbolised backtrace, such as a crash triage job, sets both
+variables to `line-tables-only`. The value needs Cargo 1.71 or newer. On older
+Cargo, put `debug = 1` in the manifest and set both variables to `1` in that
+job.
 
 GitHub keeps 10 GB of cache per repository. Past that limit it evicts the
 entries with the oldest last use. It also deletes any entry unused for 7
