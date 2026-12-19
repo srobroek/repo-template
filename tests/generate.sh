@@ -101,7 +101,7 @@ for sel in $selectors; do
     grep -qF 'class: heavy' <<<"$body" || fail "$sel is not a heavy selector"
   fi
 done
-for job in $(sed -n 's/^  \([a-z0-9-]*\):$/\1/p' <<<"$ci"); do
+while IFS= read -r job; do
   body=$(sed -n "/^  $job:\$/,/^  [a-z]/p" <<<"$ci")
   sel=$(sed -nE 's/^    needs: (\[changes, )?(select-[a-z0-9-]+)\]?$/\2/p' <<<"$body")
   [ -n "$sel" ] || continue
@@ -113,7 +113,7 @@ for job in $(sed -n 's/^  \([a-z0-9-]*\):$/\1/p' <<<"$ci"); do
     fail "$job does not read the output of $sel"
   others=$(grep -oE "needs\.select-[a-z0-9-]+\.outputs" <<<"$body" | grep -vxF "needs.$sel.outputs" || true)
   [ -z "$others" ] || fail "$job reads another selector: $others"
-done
+done < <(sed -n 's/^  \([a-z0-9-]*\):$/\1/p' <<<"$ci")
 
 log "caches: pull requests restore only, and no shared target directory"
 # Every cache write is gated on a trusted run: main or the merge queue.
