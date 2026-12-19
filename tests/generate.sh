@@ -158,7 +158,7 @@ fi
 python3 "$root/tests/plan_paths.py" .github/workflows/ci.yml || fail "a planner path filter selects the wrong jobs"
 # mise.toml routes cargo through sccache, so the test job must install it.
 if grep -q '^sccache = ' mise.toml; then
-  grep -qF '"tools": "rust sccache"' .github/workflows/ci.yml || fail "ci.yml's test-rust does not install sccache (mise.toml)"
+  grep -qF '"tools": "just rust sccache cargo-nextest"' .github/workflows/ci.yml || fail "ci.yml's test-rust does not install sccache (mise.toml)"
 fi
 
 log "setup-repo.sh against a stub gh"

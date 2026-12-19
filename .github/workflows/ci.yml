@@ -45,8 +45,9 @@ jobs:
       contents: read
     uses: srobroek/ci-workflows/.github/workflows/lint.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
     with:
-      # The hooks only: this repository has no Rust, Python, JS or Go project of its own.
-      parts: '["prek"]'
+      # `just lint` runs prek on every file. This repository has no Rust, Python, JS or Go project.
+      recipe: lint
+      parts: '["lang"]'
       cache: true
       timeout-minutes: 10
 

@@ -272,7 +272,7 @@ jobs:
     and go.mod. A job that installs (Python, TypeScript) therefore needs the
     package managers of every such language the repository has; the other jobs
     install nothing and let their runner or recipe fetch what it needs. -#}
-{%- set managers = {'python': 'uv', 'ts': 'node pnpm' if ctx.pnpm else 'bun', 'go': 'go'} %}
+{%- set managers = {'python': 'uv python', 'ts': 'node pnpm' if ctx.pnpm else 'bun', 'go': 'go'} %}
 {%- for l in ctx.test_languages %}
 {%- set job = 'test-' ~ l %}
 
@@ -284,10 +284,12 @@ jobs:
     uses: {{ ctx.uses('test') }}
     with:
 {%- if l == 'rust' %}
-      runner: nextest
-      doctests: true
+      # The recipe runs nextest with --no-tests=warn, then the doctests, so a new crate may have no
+      # test yet. The native nextest runner fails on an empty suite.
+      runner: custom
+      command: just test-rust
       # mise.toml routes cargo through sccache, so the tool list names it.
-      setup: '{"tools": "rust sccache", "install": "none", "cache-save": "trusted"}'
+      setup: '{"tools": "just rust sccache cargo-nextest", "install": "none", "cache-save": "trusted"}'
 {%- elif l == 'python' or l == 'ts' %}
 {%- set tl = namespace(v=[{'python': 'uv python', 'ts': ('node pnpm' if ctx.pnpm else 'bun')}[l]]) %}
 {%- for other in ['python', 'ts', 'go'] if other != l and other in ctx.test_languages %}{% set tl.v = tl.v + [managers[other]] %}{% endfor %}
@@ -301,11 +303,11 @@ jobs:
       # The shell and Terraform tests have no native runner: the recipe is the contract.
       runner: custom
       command: just test-shell
-      setup: '{"tools": "just bats", "install": "none"}'
+      setup: '{"tools": "just bats", "install": "none", "cache-save": "trusted"}'
 {%- else %}
       runner: custom
       command: just test-terraform
-      setup: '{"tools": "just {{ iac_tool }}", "install": "none"}'
+      setup: '{"tools": "just {{ iac_tool }}", "install": "none", "cache-save": "trusted"}'
 {%- endif %}
       timeout-minutes: 20
       pool-timeout-minutes: 20
@@ -326,7 +328,7 @@ jobs:
       runner: custom
       command: just docs-build
       name: docs
-      setup: '{"tools": "just uv", "install": "none"}'
+      setup: '{"tools": "just uv", "install": "none", "cache-save": "trusted"}'
       timeout-minutes: 10
 {%- endif %}
 

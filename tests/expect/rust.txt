@@ -36,8 +36,8 @@ desc:Rust library
 holder:Sjors Robroek
 # Caching (repo-template caching pass).
 file+.cargo/config.toml
-ci+runner: nextest
-ci+doctests: true
+ci+runner: custom
+ci+command: just test-rust
 ci-sccache-action
 ci-CARGO_PROFILE
 has:Cargo.toml:debug = "line-tables-only"
