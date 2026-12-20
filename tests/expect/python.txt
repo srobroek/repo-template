@@ -4,6 +4,7 @@
 # at path contains text. "desc:text": every package manifest parses and its
 # description equals text. "route:job:selector": job takes its runner from
 # selector; the route lines list every routed job.
++/immutable-releases
 +Ruleset: skipped
 -repos/example-org/demo-python/rulesets
 +would copy variable RELEASE_APP_CLIENT_ID

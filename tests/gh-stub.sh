@@ -2,7 +2,9 @@
 # A stand-in for gh in the settings-script test. It logs each call to
 # $GH_LOG as "<method> <path>", refuses the auto-merge PATCH as a GitHub Free
 # private repository does, reports no Pages site, and lists the ruleset id in
-# $GH_RULESET_ID as the repository's own "main" ruleset.
+# $GH_RULESET_ID as the repository's own "main" ruleset. Immutable releases
+# read as enabled when $GH_IMMUTABLE is true, and the PUT is refused when
+# $GH_IMMUTABLE_REFUSE is set.
 set -euo pipefail
 [ "${1:-}" = auth ] && exit 0
 [ "${1:-}" = api ] || {
@@ -36,6 +38,13 @@ case "$method $path" in
     fi
     ;;
   "GET repos/"*/pages) exit 1 ;;
+  "GET repos/"*/immutable-releases) echo "${GH_IMMUTABLE:-false}" ;;
+  "PUT repos/"*/immutable-releases)
+    if [ -n "${GH_IMMUTABLE_REFUSE:-}" ]; then
+      echo "gh stub: immutable releases are not available on this plan" >&2
+      exit 1
+    fi
+    ;;
   "GET repos/"*/rulesets*) if [ -n "${GH_RULESET_ID:-}" ]; then echo "$GH_RULESET_ID"; fi ;;
   "GET repos/"*) echo "${path#repos/}" ;;
 esac

@@ -38,6 +38,29 @@ merge.{% else %}A release PR runs the heavy tier, and the `release/rc-gate` stat
 it.{% endif %} To change this, answer `require_rc` again with
 `copier update --trust`.
 
+## Immutable releases
+
+Immutable releases are on for this repository. `scripts/setup-repo.sh` enables
+them with `gh api -X PUT repos/{{ ctx.repo }}/immutable-releases`. Once a release
+is published, GitHub refuses to add, replace or delete its assets and to move
+or delete its tag. A consumer that pins an exact tag always gets the same
+bytes. The setting covers only releases published after it is on.
+
+- Upload every asset to an unpublished release (GitHub's `draft` state), then
+  publish it.
+{%- if require_rc %}
+  `release.yml` does this through the shared `release-publish` action: it
+  stages an unpublished release, uploads the assets and publishes.
+{%- else %}
+  The shared `release-publish` action does this. When a release carries
+  assets, set `"draft": true` together with `"force-tag-creation": true` in
+  `release-please-config.json`. Never set `draft` alone: without
+  `force-tag-creation`, GitHub creates the tag only at publish, and
+  release-please loses the previous release.
+{%- endif %}
+- Recover from a failed publish with a new version. A deleted immutable
+  release keeps its tag name reserved, so never delete and re-create one.
+
 ## Licence
 
 {{ license }}; see [LICENSE](LICENSE).

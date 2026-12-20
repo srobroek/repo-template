@@ -252,6 +252,24 @@ rc_gate() {
   note "Then add it to the required status checks of the 'main' ruleset (Settings, Rules)."
 }
 
+# Immutable releases: a published release's assets and tag are locked. The
+# setting covers only releases published after it is on, so enable it before
+# the first release. Enabled, or enforced by the owner's policy, is a no-op.
+immutable_releases() {
+  say "Immutable releases: lock the assets and tag of each published release"
+  if [ "$DRY_RUN" != true ]; then
+    local state
+    state=$(gh api "repos/$REPO/immutable-releases" --jq '.enabled or .enforced_by_owner' 2>/dev/null || true)
+    if [ "$state" = true ]; then
+      note "already enabled"
+      return 0
+    fi
+  fi
+  if ! api PUT "repos/$REPO/immutable-releases"; then
+    warn "gh api --method PUT repos/$REPO/immutable-releases failed (a private repository on GitHub Free may not offer it). Continuing; run it yourself once the plan allows."
+  fi
+}
+
 # copy_from_fnox KIND NAME: copy one secret or variable from fnox to the repo.
 # The value goes from fnox's environment to gh's stdin and is never printed.
 copy_from_fnox() {
@@ -324,6 +342,7 @@ preflight
 merge_settings
 security_settings
 actions_settings
+immutable_releases
 ruleset
 rc_gate
 repo_level_secrets

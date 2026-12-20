@@ -4,6 +4,7 @@
 # at path contains text. "desc:text": every package manifest parses and its
 # description equals text. "route:job:selector": job takes its runner from
 # selector; the route lines list every routed job.
++/immutable-releases
 +"context": "license/cla"
 +"strict_required_status_checks_policy": true
 -merge_queue
