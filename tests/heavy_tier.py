@@ -135,7 +135,7 @@ need(kinds == (["stable", "rc"] if require_rc else ["stable"]), f"release-famili
 # rc-gate.yml
 rc_gate = load(WORKFLOWS / "rc-gate.yml")
 need(rc_gate["on"]["workflow_run"]["workflows"] == (["release", "ci"] if require_rc else ["ci"]), "rc-gate.yml: workflow_run workflows")
-need("pull_request_target" in rc_gate["on"] and "workflow_dispatch" in rc_gate["on"], "rc-gate.yml: triggers")
+need("pull_request" in rc_gate["on"] and "workflow_dispatch" in rc_gate["on"], "rc-gate.yml: triggers")
 
 # release.yml and its files
 release = WORKFLOWS / "release.yml"
