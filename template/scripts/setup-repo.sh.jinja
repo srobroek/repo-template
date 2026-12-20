@@ -31,6 +31,9 @@ DOCS_SITE={{ 'true' if docs_site else 'false' }}
 GATE_CONTEXT="ci-gate / verdict"
 # cla-assistant.io sets this status on every pull request.
 CLA_CONTEXT="license/cla"
+# rc-gate.yml posts this status on release PRs. The ruleset does not require it
+# yet: a required check that nothing has reported blocks every release PR.
+RC_GATE_CONTEXT="release/rc-gate"
 
 DRY_RUN=false
 
@@ -227,6 +230,28 @@ ruleset() {
   fi
 }
 
+# The release gate: the heavy test tier blocks every release. Required only
+# after its first passing verdict, so the script does not add it.
+rc_gate() {
+  if [ "$RULESETS" != true ]; then return 0; fi
+  say "Release gate: $RC_GATE_CONTEXT (not required yet)"
+  note "rc-gate.yml posts $RC_GATE_CONTEXT on release PRs. Add it to the ruleset's required checks"
+  note "after its first passing verdict:"
+{%- endraw %}
+{%- if require_rc %}
+{%- raw %}
+  note "  - run the release-please workflow with rc ticked to cut a release candidate;"
+  note "  - when release.yml has passed on its tag, rc-gate certifies it and the release PR turns green."
+{%- endraw %}
+{%- else %}
+{%- raw %}
+  note "  - the first release PR whose ci.yml heavy tier passed gets the status 'heavy passed'."
+{%- endraw %}
+{%- endif %}
+{%- raw %}
+  note "Then add it to the required status checks of the 'main' ruleset (Settings, Rules)."
+}
+
 # copy_from_fnox KIND NAME: copy one secret or variable from fnox to the repo.
 # The value goes from fnox's environment to gh's stdin and is never printed.
 copy_from_fnox() {
@@ -300,6 +325,7 @@ merge_settings
 security_settings
 actions_settings
 ruleset
+rc_gate
 repo_level_secrets
 renovate
 pages

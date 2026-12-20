@@ -143,6 +143,19 @@ docs_site:
   help: Publish a docs site on GitHub Pages?
   default: false
 
+require_rc:
+  type: bool
+  help: >-
+    Do release candidates gate every release? The heavy test tier then runs in
+    the candidate's release run, not on the release PR. Needs a public
+    repository: the release flow verifies the published assets without
+    credentials and requests attestations
+  default: false
+  validator: >-
+    {% if require_rc and visibility == 'private' %}
+    Release candidates need a public repository.
+    {% endif %}
+
 beads:
   type: str
   help: Beads ledger
@@ -173,12 +186,12 @@ speckit_integration:
 ciwf_sha:
   type: str
   when: false
-  default: 27d979ef9ecb8f83dadc5ff693a66b48b36ec86d
+  default: 4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b
 
 ciwf_version:
   type: str
   when: false
-  default: v1.2.0
+  default: v1.4.0
 
 _tasks:
   # A list runs without a shell, so no answer is parsed as shell syntax.

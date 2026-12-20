@@ -46,6 +46,15 @@
 {%- macro uses(workflow) -%}
 srobroek/ci-workflows/.github/workflows/{{ workflow }}.yml@{{ ciwf_sha }} # {{ ciwf_version }}
 {%- endmacro -%}
+{#- A composite action of ci-workflows, pinned to the same commit. -#}
+{%- macro action(name) -%}
+srobroek/ci-workflows/actions/{{ name }}@{{ ciwf_sha }} # {{ ciwf_version }}
+{%- endmacro -%}
+{#- The one lane of the heavy test tier (T3), as plan.yml's inline lane file. A
+    personal account has no runner pool, so its heavy jobs run hosted. force is
+    empty: the nightly and the release run start the heavy tier through plan's
+    heavy output, not through a forced lane. -#}
+{%- set heavy_lanes = '{"lanes":{"heavy":{"tier":"heavy","class":"' ~ ('heavy' if is_org else 'hosted') ~ '"}},"force":{}}' -%}
 {%- set header = '# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.' -%}
 {#- Cache writes: only trusted runs save (the nightly and manual runs on main,
     and the merge queue). Pull requests restore only, so an untrusted change

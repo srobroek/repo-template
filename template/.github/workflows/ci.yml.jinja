@@ -8,6 +8,13 @@
 # only the ecosystems whose lockfiles, manifests or workflows changed). The
 # required status check is "ci-gate / verdict".
 #
+# Tiers: the `plan` job (plan.yml) also decides whether the heavy test tier,
+# T3, runs, and the `heavy` job then calls heavy.yml. The tier runs on the
+# `ci:heavy` label, on a manual run{% if not require_rc %} and on a release PR{% endif %}. The nightly run in nightly.yml owns the
+# schedule, so a scheduled run of this workflow never starts it.{% if require_rc %} The release
+# candidate's run in release.yml carries the tier for a release.{% endif %}
+# https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md
+#
 # Caches: setup-ci inside the shared test workflow owns them. Only trusted runs
 # save (the nightly run{% if ctx.merge_queue %} and the merge queue{% endif %}); pull requests and manual runs restore only. On a pool runner
 # the host keeps the caches, so the GitHub cache steps skip there. GitHub keeps
@@ -25,7 +32,7 @@
       of a language the repository does not have runs every test job.
     A job's own files (own-<job>) select it wherever they are, under docs/
     or infra/ too. -#}
-{%- set meta_paths = ['*.md', '.github/**/*.md', 'docs/**', 'mkdocs.yml', 'LICENSE', 'LICENSES/**', 'REUSE.toml', '.copier-answers.yml', '.gitignore', '.editorconfig', '.github/ISSUE_TEMPLATE/**', '.github/CODEOWNERS', '.github/workflows/nightly.yml', '.github/workflows/pr-title.yml', '.github/workflows/release-please.yml', '.github/workflows/docs.yml', '.config/ciwf/**', '.pre-commit-config.yaml', '.markdownlint-cli2.yaml', '.gitleaks.toml', 'renovate.json', 'release-please-config.json', '.release-please-manifest.json'] %}
+{%- set meta_paths = ['*.md', '.github/**/*.md', 'docs/**', 'mkdocs.yml', 'LICENSE', 'LICENSES/**', 'REUSE.toml', '.copier-answers.yml', '.gitignore', '.editorconfig', '.github/ISSUE_TEMPLATE/**', '.github/CODEOWNERS', '.github/workflows/nightly.yml', '.github/workflows/pr-title.yml', '.github/workflows/release-please.yml', '.github/workflows/docs.yml', '.github/workflows/heavy.yml', '.github/workflows/rc-gate.yml', '.github/workflows/release.yml', '.github/release-families.yml', '.github/release-assets/**', '.config/ciwf/**', '.pre-commit-config.yaml', '.markdownlint-cli2.yaml', '.gitleaks.toml', 'renovate.json', 'release-please-config.json', '.release-please-manifest.json'] %}
 {%- set own_paths = {
   'rust': ['**/*.rs', '**/Cargo.toml', 'Cargo.lock', '.cargo/**', 'rust-toolchain*', 'rustfmt.toml', 'deny.toml'],
   'python': ['**/*.py', '**/*.pyi', 'pyproject.toml', 'uv.lock'],
@@ -47,7 +54,7 @@
     repository) hosted, as select-runner's untrusted default does. -#}
 {%- set force_expr = "vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request_target' && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)" %}
 {%- set pool_labels = {'light': '["self-hosted","linux","x64","pool-x86"]', 'heavy': '["self-hosted","linux","x64","pool-x86-large"]'} %}
-{%- set ns = namespace(light=[], heavy=[], jobs=['lint', 'security', 'supply-chain', 'secrets'], planned=[]) %}
+{%- set ns = namespace(light=[], heavy=[], jobs=['plan', 'lint', 'security', 'supply-chain', 'secrets'], planned=[]) %}
 {%- if ctx.is_org %}
 {%- set ns.heavy = ['lint'] + (['test-rust'] if ctx.rust else []) %}
 {%- set ns.light = ['supply-chain'] %}
@@ -91,7 +98,8 @@ name: ci
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # labeled: the `ci:heavy` label starts the heavy tier.
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
 {%- if ctx.merge_queue %}
   merge_group:
     types: [checks_requested]
@@ -149,12 +157,36 @@ jobs:
     secrets:
       app-private-key: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
 {%- endfor %}
-{%- if ns.planned %}
+
+  # The tier plan (plan.yml): whether the heavy tier, T3, runs on this event.
+  # It runs on the `ci:heavy` label, on a manual run{% if not require_rc %} and on a release PR (the
+  # rc-gate status waits for it){% endif %}. A scheduled run of this workflow never
+  # starts it: nightly.yml owns the schedule. The one lane is the heavy tier's;
+  # the test jobs below keep their own paths filter in `changes`.
+  # release-pr-lanes is empty because no lane of this file belongs to a release
+  # PR; the default names `lint`, which plan.yml would reject.
+  plan:
+    if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('plan') }}
+    with:
+      lanes: '{{ ctx.heavy_lanes }}'
+      contracts: none
+      heavy-events: '["workflow_dispatch"]'
+      release-pr-lanes: '[]'
+      release-pr-heavy: {{ 'false' if require_rc else 'true' }}
+      bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
+      blacksmith-enabled: {% raw %}${{ vars.BLACKSMITH_ENABLED }}{% endraw %}
+    secrets:
+      RUNNER_SELECT_APP_KEY: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
 
   # The plan: which jobs this run needs. On a pull request a job runs when
   # its paths changed; the merge queue, nightly and manual runs select every
-  # job. ci-gate accepts a skipped job only when the plan left it out.
+  # job. The heavy job follows the tier plan above. ci-gate accepts a skipped
+  # job only when the plan left it out.
   changes:
+    needs: plan
     if: {% raw %}${{ github.event.pull_request.draft != true }}{% endraw %}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -164,6 +196,7 @@ jobs:
     outputs:
       plan: {% raw %}${{ steps.plan.outputs.plan }}{% endraw %}
     steps:
+{%- if ns.planned %}
       - id: filter
         if: {% raw %}${{ github.event_name == 'pull_request' }}{% endraw %}
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -200,25 +233,33 @@ jobs:
 {%- endfor %}
 {%- endfor %}
 {%- endfor %}
+{%- endif %}
       - id: plan
         env:
           EVENT: {% raw %}${{ github.event_name }}{% endraw %}
+{%- if ns.planned %}
           CHANGES: {% raw %}${{ steps.filter.outputs.changes || '[]' }}{% endraw %}
+{%- else %}
+          CHANGES: '[]'
+{%- endif %}
+          # The heavy tier follows the plan job; ci-gate reads it as the
+          # plan's `heavy` key.
+          HEAVY: {% raw %}${{ needs.plan.outputs.heavy }}{% endraw %}
           # The pull request files API lists at most 3000 files; a larger
           # pull request selects every job.
           FILES: {% raw %}${{ github.event.pull_request.changed_files || 0 }}{% endraw %}
         run: |
           plan=$(jq -nc --arg event "$EVENT" --argjson changes "$CHANGES" \
-            --argjson files "$FILES" \
+            --argjson files "$FILES" --arg heavy "$HEAVY" \
             --argjson always '{{ always_jobs | tojson }}' \
             --argjson planned '{{ ns.planned | tojson }}' '
             ($event != "pull_request" or $files >= 3000 or ($changes | index("all") != null)) as $all
             | [($always[] | {key: ., value: true}),
-               ($planned[] | {key: ., value: ($all or (. as $j | $changes | (index($j) != null or index("own-" + $j) != null)))})]
+               ($planned[] | {key: ., value: ($all or (. as $j | $changes | (index($j) != null or index("own-" + $j) != null)))}),
+               {key: "heavy", value: ($heavy == "true")}]
             | from_entries')
           echo "plan: $plan"
           echo "plan=$plan" >>"$GITHUB_OUTPUT"
-{%- endif %}
 
   # prek on the changed files, then `just check` (project-wide checks).
   lint:
@@ -332,20 +373,26 @@ jobs:
       timeout-minutes: 10
 {%- endif %}
 
+  # The heavy test tier, T3 (.github/workflows/heavy.yml). Routing comes from
+  # the plan job; POOL_FORCE does not apply to it.
+  heavy:
+    needs: plan
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.outputs.heavy == 'true' }}{% endraw %}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/heavy.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+    with:
+      runs-on: {% raw %}${{ needs.plan.outputs.runs-on-heavy }}{% endraw %}
 
   # The only required check. It fails on a draft, and unless every job above
-  # succeeded{% if ns.planned %} or was skipped by the plan{% endif %}. It does not need the selectors: routing is
-  # advisory.
+  # succeeded or was skipped by the plan: `heavy` is skipped unless the plan
+  # selected it. It does not need the selectors: routing is advisory.
   ci-gate:
     if: {% raw %}${{ always() }}{% endraw %}
-    needs: [{{ ((['changes'] if ns.planned else []) + ns.jobs) | join(', ') }}]
+    needs: [{{ (['changes'] + ns.jobs + ['heavy']) | join(', ') }}]
     permissions: {}
     uses: {{ ctx.uses('ci-gate') }}
     with:
       needs: {% raw %}${{ toJSON(needs) }}{% endraw %}
-{%- if ns.planned %}
       plan: {% raw %}${{ needs.changes.outputs.plan }}{% endraw %}
       planner: changes
-{%- else %}
-      plan-adapter: none
-{%- endif %}

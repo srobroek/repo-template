@@ -22,9 +22,13 @@ A rendered repository has:
   [srobroek/ci-workflows](https://github.com/srobroek/ci-workflows):
   - `ci.yml`
   - `nightly.yml`
+  - `heavy.yml`, the heavy test tier
   - `release-please.yml`
+  - `rc-gate.yml`
+  - `release.yml`, with `require_rc`
   - `pr-title.yml`
   - `docs.yml`, with a docs site
+- `.github/release-families.yml`, the tag families that `rc-gate.yml` reads.
 - release-please through the release App.
 - The Renovate preset.
 - A license with REUSE data.
@@ -61,6 +65,7 @@ and prints the command to run later.
 | `iac_tool` | OpenTofu, Terraform | OpenTofu |
 | `license` | Apache-2.0, MIT, MPL-2.0, AGPL-3.0-only, GPL-3.0-only | Apache-2.0 |
 | `docs_site` | a MkDocs site on GitHub Pages | no |
+| `require_rc` | release candidates gate every release; the heavy tier runs in the candidate's run, not on the release PR | no (public repositories only) |
 | `beads` | embedded (local Dolt), central (the fleet Dolt server) | embedded |
 | `speckit` | run `specify init` | no |
 
@@ -75,7 +80,7 @@ A copyleft license adds `CONTRIBUTING.md` and a CLA through cla-assistant.io.
 ## CI in a rendered repository
 
 Every workflow starts with the managed-CI header. It calls srobroek/ci-workflows
-at one pinned commit, the one that the `v1.2.0` tag names. A template release
+at one pinned commit, the one that the `v1.4.0` tag names. A template release
 moves the pin, and `copier update` carries it into existing repositories.
 
 - `ci.yml` runs these jobs on every ready pull request, in the merge queue and
@@ -97,6 +102,9 @@ moves the pin, and `copier update` carries it into existing repositories.
   the `justfile` or `ci.yml` runs every job. The merge queue, nightly and manual
   runs also run every job. `ci-gate` passes a skipped job only when the plan
   left it out.
+- The `plan` job calls `plan.yml` to decide whether the heavy test tier runs
+  (see [Test tiers](#test-tiers)). `ci-gate` also needs `plan` and `heavy`. It
+  accepts the skipped `heavy` job when the plan left it out.
 - In an organization repository, `select-runner` calls route jobs to the
   self-hosted pool. The routing is best-effort:
   - heavy jobs, one call each: `lint` and the Rust tests
@@ -117,10 +125,49 @@ moves the pin, and `copier update` carries it into existing repositories.
 - A personal repository runs on hosted runners only.
 - `nightly.yml` runs the full supply-chain audit, the security scan and the
   history secret scan. In a public repository it also runs CodeQL and uploads
-  every SARIF result to code scanning.
+  every SARIF result to code scanning. It also runs the heavy tier on a night
+  with a commit since the last successful nightly. The audits never wait for
+  that check.
 - `release-please.yml` runs as the release App, so the release pull request
   triggers CI. It reads `vars.RELEASE_APP_CLIENT_ID`,
   `secrets.RELEASE_APP_PRIVATE_KEY` and `vars.RELEASE_APP_BOT_LOGIN`.
+
+### Test tiers
+
+A rendered repository follows the
+[test tiers](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md)
+of ci-workflows:
+
+- T1 runs on a pull request: lint, the type checkers, the build and the unit
+  tests.
+- T2 runs in the merge queue. A repository without a queue runs T2 together
+  with T1. Lint stays in the queue run, because `just check` holds the type
+  checkers.
+- T3, the heavy tier, holds the suites that a pull request cannot afford.
+  `just test-heavy` is a stub that prints that no heavy suite exists. Put the
+  commands of the suites there. `heavy.yml` runs it, and its gate job is
+  `heavy / heavy-gate`.
+
+The heavy tier runs on a pull request with the `ci:heavy` label, on a manual
+run of `ci.yml` and on a night with new commits. With `require_rc` off, it also
+runs on a release PR. A scheduled run of `ci.yml` does not start it, so the
+tier runs once a night.
+
+`require_rc` decides how a release meets the heavy tier:
+
+- **Off (default):** the heavy tier runs on the release PR. `rc-gate.yml` posts
+  `release/rc-gate` on that PR. The status turns green when the heavy run
+  passes.
+- **On:** the release PR does not run the heavy tier. A release candidate gates
+  the release. Run `release-please.yml` with `rc` ticked. It tags the head of
+  the release PR as `vX.Y.Z-rc.N`. `release.yml` runs on that tag only. It builds
+  the assets with `just dist`, which makes a source tarball until you replace
+  it. It then attests them, stages a prerelease, verifies it and runs the heavy
+  tier. The publish job waits for both. `.github/release-assets/<name>.txt`
+  lists the assets. release-please keeps the stable release.
+
+`scripts/setup-repo.sh` does not require `release/rc-gate` in the ruleset. Add
+it after the first passing verdict.
 
 ### Caches
 
@@ -207,6 +254,14 @@ syncs the whole file.
 `mise install` provides `just`, `prek` and `uv`. The tests run Copier through
 `uvx`, at the version in `tests/lib.sh`.
 
+The tests check each ci-workflows call against the workflow at the pinned
+commit and tag, read from GitHub. To test a pin without a release, clone
+ci-workflows, tag the pinned commit there and set `CIWF_SOURCE` to the clone:
+
+```sh
+CIWF_SOURCE=/path/to/ci-workflows just test rust
+```
+
 ```sh
 just lint            # this repository's hooks
 just test rust       # render tests/answers/rust.yml and run its `just ci`
@@ -227,7 +282,8 @@ checks:
 - that each routed job names its pool labels under `POOL_FORCE`
 - that every cache write needs a trusted run
 - that no file sets a cargo target directory
-- that the `changes` plan names the same jobs that `ci-gate` checks
+- that the `changes` plan names the same jobs that `ci-gate` checks, and the
+  `heavy` key
 - that the planner's path filters select the right jobs for sample paths
   (`tests/plan_paths.py`)
 - `just --summary` and `just ci`
