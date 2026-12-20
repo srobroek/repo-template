@@ -15,6 +15,8 @@
     queue only on public repositories that an organization owns. -#}
 {%- set rulesets = public -%}
 {%- set merge_queue = public and is_org -%}
+{#- The light profile (ci-workflows docs/test-tiers.md): private repositories only. -#}
+{%- set light = (not public) and profile == 'light' -%}
 {#- User accounts have no organization secrets or variables, and private
     repositories on GitHub Free cannot read the organization's. -#}
 {%- set repo_level_secrets = (not is_org) or (not public) -%}

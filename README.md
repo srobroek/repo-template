@@ -64,6 +64,8 @@ and prints the command to run later.
 | `ts_package_manager` | pnpm, bun | pnpm |
 | `iac_tool` | OpenTofu, Terraform | OpenTofu |
 | `license` | Apache-2.0, MIT, MPL-2.0, AGPL-3.0-only, GPL-3.0-only | Apache-2.0 |
+| `profile` | light, standard. Asked for private repositories only; the light profile suits GitHub Free (see [The light profile](#the-light-profile)) | light for a user account, standard for an organization |
+| `stages` | fast jobs first, slow jobs only when the fast stage passes (see [Stages](#stages)) | no |
 | `docs_site` | a MkDocs site on GitHub Pages | no |
 | `require_rc` | release candidates gate every release; the heavy tier runs in the candidate's run, not on the release PR | no (public repositories only) |
 | `beads` | embedded (local Dolt), central (the fleet Dolt server) | embedded |
@@ -80,7 +82,7 @@ A copyleft license adds `CONTRIBUTING.md` and a CLA through cla-assistant.io.
 ## CI in a rendered repository
 
 Every workflow starts with the managed-CI header. It calls srobroek/ci-workflows
-at one pinned commit, the one that the `v1.4.0` tag names. A template release
+at one pinned commit, the one that the `v1.6.0` tag names. A template release
 moves the pin, and `copier update` carries it into existing repositories.
 
 - `ci.yml` runs these jobs on every ready pull request, in the merge queue and
@@ -168,6 +170,44 @@ tier runs once a night.
 
 `scripts/setup-repo.sh` does not require `release/rc-gate` in the ruleset. Add
 it after the first passing verdict.
+
+### Stages
+
+With `stages` on, `ci.yml` runs its fast jobs first, and a `fast-gate` job
+(`ci-gate.yml` with `stage: fast`) judges them. The heavy tier is the slow
+stage: it needs `fast-gate` and its `pass` verdict, so a failed fast stage
+skips it. `ci-gate` names `fast-gate` as its `stage-gate`. The `changes` job
+writes a `stages` output with one entry per plan key. Lint, the audits and the
+unit tests stay fast.
+
+New repositories start small, so `stages` defaults to off. The design rule
+([test-tiers.md](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#stages))
+stages a repository only when the slow stage takes 10 minutes or more and at
+least three times as long as the fast one. To stage an integration, sharded or
+end-to-end job, add it to the slow list of the `stages` step in `changes`, add
+`fast-gate` to its `needs`, and test `needs.fast-gate.outputs.verdict == 'pass'`
+in its `if:`.
+
+In an organization repository with a merge queue, each `test-<language>` call
+passes `fail-fast-events: '["merge_group"]'`. It matters once the call sets
+`shards` above 1: one failed shard ejects the merge group, so the other shards
+stop.
+
+### The light profile
+
+A private repository on GitHub Free draws its hosted minutes from the account's
+monthly allowance and has no rulesets and no merge queue. With `profile: light`:
+
+- `ci.yml` has no schedule, no merge queue and no `labeled` trigger. The plan
+  call sets `heavy-label: ""` and `merge-queue: "false"`.
+- The heavy tier runs on a manual run and on a release PR only.
+- `nightly.yml` runs weekly (Mondays) and holds the audits only: no `since`,
+  `plan` or `heavy` job.
+- The rendered docs and the cache note follow: only a manual run on main saves
+  caches.
+
+The profile is described in
+[test-tiers.md](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile).
 
 ### Caches
 

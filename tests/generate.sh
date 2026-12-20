@@ -164,8 +164,9 @@ if grep -q '^  changes:' <<<"$ci"; then
   planned=$(sed -n "s/^ *--argjson \(always\|planned\) '\([^']*\)'.*/\2/p" <<<"$ci" | jq -sc 'add | sort')
   # The plan also holds `heavy`, which the plan job decides (not the paths).
   planned=$(jq -c '. + ["heavy"] | sort' <<<"$planned")
+  # fast-gate is no plan key: it is the stage gate, not a lane.
   gated=$(sed -n '/^  ci-gate:/,$s/^    needs: \[\(.*\)\]$/\1/p' <<<"$ci" | tr -d ' ' | tr ',' '\n' |
-    grep -vx changes | jq -Rsc 'split("\n") | map(select(. != "")) | sort')
+    grep -vx -e changes -e fast-gate | jq -Rsc 'split("\n") | map(select(. != "")) | sort')
   [ "$planned" = "$gated" ] || fail "plan keys $planned differ from the gated jobs $gated"
 fi
 uvx --quiet --with pyyaml python "$root/tests/heavy_tier.py" || fail "the heavy tier or the release workflows are inconsistent"

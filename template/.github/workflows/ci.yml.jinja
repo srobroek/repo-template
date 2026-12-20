@@ -1,22 +1,37 @@
 {% import "includes/ctx.jinja" as ctx with context -%}
 {{ ctx.header }}
 ---
-# Thin caller of srobroek/ci-workflows. It runs on pull requests, nightly,
-# on demand{% if ctx.merge_queue %} and in the merge queue{% endif %}. On a pull request the `changes` planner
+# Thin caller of srobroek/ci-workflows. It runs on pull requests, {% if not ctx.light %}nightly,
+# {% endif %}on demand{% if ctx.merge_queue %} and in the merge queue{% endif %}. On a pull request the `changes` planner
 # skips the test jobs that the change cannot affect; every other run tests
 # everything. The shared workflows skip work themselves (supply-chain audits
 # only the ecosystems whose lockfiles, manifests or workflows changed). The
 # required status check is "ci-gate / verdict".
+{%- if ctx.light %}
+#
+# Light profile (a private repository on GitHub Free): no schedule and no merge
+# queue here, and nightly.yml runs a weekly audit only. The heavy tier runs on a
+# manual run and on a release PR. The profile keeps the hosted minutes of the
+# account down: https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile
+{%- endif %}
+{%- if stages %}
+#
+# Stages: the fast jobs run first, and the `fast-gate` job judges them. A slow
+# job needs `fast-gate`, so a failed fast stage skips it and `ci-gate` reports
+# within minutes. The slow jobs are the ones `stages` marks in the `changes`
+# job below. Routing stays best-effort.
+# https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#stages
+{%- endif %}
 #
 # Tiers: the `plan` job (plan.yml) also decides whether the heavy test tier,
 # T3, runs, and the `heavy` job then calls heavy.yml. The tier runs on the
-# `ci:heavy` label, on a manual run{% if not require_rc %} and on a release PR{% endif %}. The nightly run in nightly.yml owns the
-# schedule, so a scheduled run of this workflow never starts it.{% if require_rc %} The release
+# {% if not ctx.light %}`ci:heavy` label, on a manual run{% else %}manual run{% endif %}{% if not require_rc %} and on a release PR{% endif %}.{% if not ctx.light %} The nightly run in nightly.yml owns the
+# schedule, so a scheduled run of this workflow never starts it.{% endif %}{% if require_rc %} The release
 # candidate's run in release.yml carries the tier for a release.{% endif %}
 # https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md
 #
 # Caches: setup-ci inside the shared test workflow owns them. Only trusted runs
-# save (the nightly run{% if ctx.merge_queue %} and the merge queue{% endif %}); pull requests and manual runs restore only. On a pool runner
+# save ({% if ctx.light %}a manual run on main{% else %}the nightly run{% if ctx.merge_queue %} and the merge queue{% endif %}{% endif %}); pull requests{% if not ctx.light %} and manual runs{% endif %} restore only. On a pool runner
 # the host keeps the caches, so the GitHub cache steps skip there. GitHub keeps
 # 10 GB of cache per repository: it evicts the least recently used entries
 # past that, and any entry unused for 7 days. `gh cache list` shows them, and
@@ -63,6 +78,11 @@
 {%- for l in ctx.test_languages %}{% set ns.planned = ns.planned + ['test-' ~ l] %}{% endfor %}
 {%- if docs_site %}{% set ns.planned = ns.planned + ['docs'] %}{% endif %}
 {%- set always_jobs = ns.jobs %}
+{#- Staged runs (the `stages` answer): the plan keys that run after the fast gate.
+    The heavy tier is slow by rule; a repository adds its integration, sharded
+    and end-to-end jobs here, and gives each one `fast-gate` in its `needs`.
+    Unit tests, lint, type checks and builds stay fast. -#}
+{%- set slow_jobs = ['heavy'] %}
 {%- set ns.jobs = ns.jobs + ns.planned %}
 {%- set selectors = (['select-light'] if ns.light else []) + ns.heavy %}
 {%- macro needs_for(job) -%}
@@ -98,15 +118,21 @@ name: ci
 
 on:
   pull_request:
+{%- if ctx.light %}
+    types: [opened, synchronize, reopened, ready_for_review]
+{%- else %}
     # labeled: the `ci:heavy` label starts the heavy tier.
     types: [opened, synchronize, reopened, ready_for_review, labeled]
+{%- endif %}
 {%- if ctx.merge_queue %}
   merge_group:
     types: [checks_requested]
 {%- endif %}
+{%- if not ctx.light %}
   # Nightly on main: a full run that also refreshes the caches.
   schedule:
     - cron: "23 2 * * *"
+{%- endif %}
   workflow_dispatch:
 
 permissions: {}
@@ -159,9 +185,9 @@ jobs:
 {%- endfor %}
 
   # The tier plan (plan.yml): whether the heavy tier, T3, runs on this event.
-  # It runs on the `ci:heavy` label, on a manual run{% if not require_rc %} and on a release PR (the
-  # rc-gate status waits for it){% endif %}. A scheduled run of this workflow never
-  # starts it: nightly.yml owns the schedule. The one lane is the heavy tier's;
+  # It runs on {% if not ctx.light %}the `ci:heavy` label, on {% endif %}a manual run{% if not require_rc %} and on a release PR (the
+  # rc-gate status waits for it){% endif %}.{% if not ctx.light %} A scheduled run of this workflow never
+  # starts it: nightly.yml owns the schedule.{% endif %} The one lane is the heavy tier's;
   # the test jobs below keep their own paths filter in `changes`.
   # release-pr-lanes is empty because no lane of this file belongs to a release
   # PR; the default names `lint`, which plan.yml would reject.
@@ -176,6 +202,10 @@ jobs:
       heavy-events: '["workflow_dispatch"]'
       release-pr-lanes: '[]'
       release-pr-heavy: {{ 'false' if require_rc else 'true' }}
+{%- if ctx.light %}
+      heavy-label: ""
+      merge-queue: "false"
+{%- endif %}
       bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
       blacksmith-enabled: {% raw %}${{ vars.BLACKSMITH_ENABLED }}{% endraw %}
     secrets:
@@ -195,6 +225,9 @@ jobs:
       pull-requests: read
     outputs:
       plan: {% raw %}${{ steps.plan.outputs.plan }}{% endraw %}
+{%- if stages %}
+      stages: {% raw %}${{ steps.plan.outputs.stages }}{% endraw %}
+{%- endif %}
     steps:
 {%- if ns.planned %}
       - id: filter
@@ -260,6 +293,14 @@ jobs:
             | from_entries')
           echo "plan: $plan"
           echo "plan=$plan" >>"$GITHUB_OUTPUT"
+{%- if stages %}
+          # One stage per plan key. Slow jobs start only after `fast-gate`
+          # passes; add the integration, sharded and end-to-end jobs here.
+          stages=$(jq -c --argjson slow '{{ slow_jobs | tojson }}' \
+            'with_entries(.value = (if (.key | IN($slow[])) then "slow" else "fast" end))' <<<"$plan")
+          echo "stages: $stages"
+          echo "stages=$stages" >>"$GITHUB_OUTPUT"
+{%- endif %}
 
   # prek on the changed files, then `just check` (project-wide checks).
   lint:
@@ -352,6 +393,11 @@ jobs:
 {%- endif %}
       timeout-minutes: 20
       pool-timeout-minutes: 20
+{%- if ctx.merge_queue %}
+      # One failed shard already ejects the merge group, so the others stop.
+      # It matters once `shards` is above 1.
+      fail-fast-events: '["merge_group"]'
+{%- endif %}
 {%- if routed_input(job) %}
       runs-on: {{ routed_input(job) }}
 {%- endif %}
@@ -373,11 +419,35 @@ jobs:
       timeout-minutes: 10
 {%- endif %}
 
+{%- if stages %}
+
+  # The fast gate (ci-gate.yml with stage: fast). It judges every fast job and
+  # ignores the slow ones, so the slow jobs start only when the fast stage
+  # passed. It skips on a draft: `changes` does not run there, and ci-gate
+  # reports the draft.
+  fast-gate:
+    if: {% raw %}${{ always() && github.event.pull_request.draft != true }}{% endraw %}
+    needs: [{{ (['changes'] + ns.jobs) | join(', ') }}]
+    permissions: {}
+    uses: {{ ctx.uses('ci-gate') }}
+    with:
+      needs: {% raw %}${{ toJSON(needs) }}{% endraw %}
+      plan: {% raw %}${{ needs.changes.outputs.plan }}{% endraw %}
+      planner: changes
+      stage: fast
+      stages: {% raw %}${{ needs.changes.outputs.stages }}{% endraw %}
+{%- endif %}
+
   # The heavy test tier, T3 (.github/workflows/heavy.yml). Routing comes from
   # the plan job; POOL_FORCE does not apply to it.
   heavy:
+{%- if stages %}
+    needs: [plan, fast-gate]
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true && needs.fast-gate.outputs.verdict == 'pass' && needs.plan.outputs.heavy == 'true' }}{% endraw %}
+{%- else %}
     needs: plan
     if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.outputs.heavy == 'true' }}{% endraw %}
+{%- endif %}
     permissions:
       contents: read
     uses: ./.github/workflows/heavy.yml # zizmor: ignore[self-repository] (a local reusable workflow)
@@ -389,10 +459,14 @@ jobs:
   # selected it. It does not need the selectors: routing is advisory.
   ci-gate:
     if: {% raw %}${{ always() }}{% endraw %}
-    needs: [{{ (['changes'] + ns.jobs + ['heavy']) | join(', ') }}]
+    needs: [{{ (['changes'] + (['fast-gate'] if stages else []) + ns.jobs + ['heavy']) | join(', ') }}]
     permissions: {}
     uses: {{ ctx.uses('ci-gate') }}
     with:
       needs: {% raw %}${{ toJSON(needs) }}{% endraw %}
       plan: {% raw %}${{ needs.changes.outputs.plan }}{% endraw %}
       planner: changes
+{%- if stages %}
+      stage-gate: fast-gate
+      stages: {% raw %}${{ needs.changes.outputs.stages }}{% endraw %}
+{%- endif %}

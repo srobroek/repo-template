@@ -5,8 +5,8 @@
 # Suites that need real external environments, cross-OS legs, long fuzz runs
 # and slow end-to-end tests go here, not in the pull request run.
 #
-# Callers: ci.yml (the `ci:heavy` label, a manual run{% if not require_rc %}, a release PR{% endif %}), nightly.yml
-# (a night with new commits){% if require_rc %} and release.yml (a release candidate){% endif %}. Each calls this file from a job
+# Callers: ci.yml ({% if not ctx.light %}the `ci:heavy` label, {% endif %}a manual run{% if not require_rc %}, a release PR{% endif %}){% if not ctx.light %}, nightly.yml
+# (a night with new commits){% endif %}{% if require_rc %}{{ ' and' if not ctx.light else ',' }} release.yml (a release candidate){% endif %}. Each calls this file from a job
 # with the id `heavy`, so GitHub names the gate job `heavy / heavy-gate`.
 # .github/release-families.yml and the rc-gate status read that name.
 #

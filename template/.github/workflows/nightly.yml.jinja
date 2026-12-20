@@ -1,15 +1,21 @@
 {% import "includes/ctx.jinja" as ctx with context -%}
 {{ ctx.header }}
 ---
-# Nightly and on demand: the full supply-chain audit, the security scan and
+# {{ 'Weekly' if ctx.light else 'Nightly' }} and on demand: the full supply-chain audit, the security scan and
 # the whole-history secret scan. Supply chain and security detect the
 # languages from the files present. With `cache: true` the shared workflows
 # cache their tools and vulnerability databases; this run on main saves them.
+{%- if ctx.light %}
+# Light profile: the heavy test tier does not run here. It runs from ci.yml, on
+# a manual run and on a release PR
+# (https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile).
+{%- else %}
 # The heavy test tier, T3, also runs here, but only on a night with a commit
 # since the last successful nightly: `since` reads that, `plan` decides, and
 # `heavy` calls heavy.yml. The audit and cache jobs never wait for them, and
 # they run every night. A heavy failure names the commit range in the `since`
 # step summary.
+{%- endif %}
 {%- if ctx.public %} CodeQL runs here (the shared codeql.yml refuses other
 # events), and every SARIF artifact goes to code scanning.
 {%- else %} Private repositories on GitHub Free have no code
@@ -19,7 +25,7 @@ name: nightly
 
 on:
   schedule:
-    - cron: "17 3 * * *" # off the hour, UTC
+    - cron: "17 3 * * {{ '1' if ctx.light else '*' }}" # off the hour, UTC{{ ', Mondays' if ctx.light else '' }}
   workflow_dispatch:
 
 permissions: {}
@@ -29,6 +35,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+{%- if not ctx.light %}
   since:
     permissions:
       contents: read
@@ -58,7 +65,7 @@ jobs:
     uses: ./.github/workflows/heavy.yml # zizmor: ignore[self-repository] (a local reusable workflow)
     with:
       runs-on: {% raw %}${{ needs.plan.outputs.runs-on-heavy }}{% endraw %}
-
+{% endif %}
   supply-chain:
     permissions:
       contents: read

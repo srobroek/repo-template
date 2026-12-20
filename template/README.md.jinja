@@ -27,8 +27,7 @@ CI runs the tests in three tiers
   external environments, other operating systems and long fuzz runs. Put their
   commands in `just test-heavy`. `just test` and `just ci` skip it.
 
-The heavy tier runs on a pull request with the `ci:heavy` label, on a night with
-new commits and on a manual run.
+The heavy tier runs {{ 'on a manual run' if ctx.light else 'on a pull request with the `ci:heavy` label, on a night with\nnew commits and on a manual run' }}.
 {%- if require_rc %} It also runs in the run of a release candidate.{% else %} It also runs on a release PR.{% endif %}
 
 {% if require_rc %}Every release needs a release candidate. Run the `release-please` workflow with
