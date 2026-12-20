@@ -8,7 +8,7 @@
 {%- if ctx.light %}
 # Light profile: the heavy test tier does not run here. It runs from ci.yml, on
 # a manual run and on a release PR
-# (https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile).
+# (https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile).
 {%- else %}
 # The heavy test tier, T3, also runs here, but only on a night with a commit
 # since the last successful nightly: `since` reads that, `plan` decides, and

@@ -19,7 +19,7 @@ just         # list every recipe
 ## Tests
 
 CI runs the tests in three tiers
-([test tiers](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md)):
+([test tiers](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md)):
 
 - A pull request runs lint, the type checkers, the build and the unit tests.
 - {% if ctx.merge_queue %}The merge queue runs the build and the tests again on the merge commit.{% else %}This repository has no merge queue, so the pull request run also covers the queue tier.{% endif %}

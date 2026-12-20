@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks every srobroek/ci-workflows call in a rendered repository against the
+"""Checks every sjors-agentic/ci-workflows call in a rendered repository against the
 workflow it pins: each `with:` key is an input of the called workflow, every
 required input is passed, each `secrets:` key is a declared secret, and each
 `needs.<job>.outputs.<name>` read from a called job is an output it declares.
@@ -21,7 +21,7 @@ from pathlib import Path
 
 import yaml
 
-REPO = "srobroek/ci-workflows"
+REPO = "sjors-agentic/ci-workflows"
 USES = re.compile(rf"^{REPO}/\.github/workflows/([\w-]+\.yml)@([0-9a-f]{{40}})$")
 # `uses:` of one job block, with its optional version comment.
 USES_LINE = re.compile(r"^    uses: (\S+)(?: # (v\d+\.\d+\.\d+))?\s*$", re.M)

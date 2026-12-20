@@ -1,5 +1,5 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>srobroek/ci-workflows//renovate/default"],
+  "extends": ["github>sjors-agentic/ci-workflows//renovate/default"],
   "pre-commit": { "enabled": true }
 }

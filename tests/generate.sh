@@ -29,7 +29,7 @@ dest=${2:-$scratch/$set_name}
   exit 2
 }
 
-header='# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.'
+header='# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.'
 
 log() { printf '\n### %s: %s\n' "$set_name" "$*"; }
 fail() {
@@ -63,10 +63,10 @@ while IFS= read -r f; do
 done < <(find .github/workflows -name '*.yml')
 # Jobs and steps (the composite actions) pin the same commit and tag as the
 # calls above.
-refs=$(grep -rhoE 'srobroek/ci-workflows/[A-Za-z0-9_./-]+@[^ ]+( # [^ ]+)?' .github/workflows | wc -l)
-pinned=$(grep -rhoE 'srobroek/ci-workflows/[A-Za-z0-9_./-]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+' .github/workflows | wc -l)
+refs=$(grep -rhoE 'sjors-agentic/ci-workflows/[A-Za-z0-9_./-]+@[^ ]+( # [^ ]+)?' .github/workflows | wc -l)
+pinned=$(grep -rhoE 'sjors-agentic/ci-workflows/[A-Za-z0-9_./-]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+' .github/workflows | wc -l)
 [ "$refs" = "$pinned" ] || fail "a ci-workflows reference is not pinned to a commit with a vX.Y.Z comment"
-[ "$(grep -rhoE 'srobroek/ci-workflows/[A-Za-z0-9_./-]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+' .github/workflows | sed 's/^[^@]*//' | sort -u | wc -l)" = 1 ] ||
+[ "$(grep -rhoE 'sjors-agentic/ci-workflows/[A-Za-z0-9_./-]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+' .github/workflows | sed 's/^[^@]*//' | sort -u | wc -l)" = 1 ] ||
   fail "the ci-workflows references pin more than one commit"
 
 log "expectations ($expect)"
