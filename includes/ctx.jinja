@@ -57,6 +57,8 @@ srobroek/ci-workflows/actions/{{ name }}@{{ ciwf_sha }} # {{ ciwf_version }}
     empty: the nightly and the release run start the heavy tier through plan's
     heavy output, not through a forced lane. -#}
 {%- set heavy_lanes = '{"lanes":{"heavy":{"tier":"heavy","class":"' ~ ('heavy' if is_org else 'hosted') ~ '"}},"force":{}}' -%}
+{#- The same lane marked slow, for a staged ci.yml: the fast gate does not wait for it. -#}
+{%- set heavy_lanes_staged = '{"lanes":{"heavy":{"tier":"heavy","stage":"slow","class":"' ~ ('heavy' if is_org else 'hosted') ~ '"}},"force":{}}' -%}
 {%- set header = '# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.' -%}
 {#- Cache writes: only trusted runs save (the nightly and manual runs on main,
     and the merge queue). Pull requests restore only, so an untrusted change

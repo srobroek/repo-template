@@ -59,3 +59,4 @@ ci+      stage-gate: fast-gate
 ci+    needs: [plan, fast-gate]
 ci+      fail-fast-events: '["merge_group"]'
 ci+      stages: ${{ needs.changes.outputs.stages }}
+ci+"stage":"slow"

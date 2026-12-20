@@ -31,7 +31,7 @@
 # https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md
 #
 # Caches: setup-ci inside the shared test workflow owns them. Only trusted runs
-# save ({% if ctx.light %}a manual run on main{% else %}the nightly run{% if ctx.merge_queue %} and the merge queue{% endif %}{% endif %}); pull requests{% if not ctx.light %} and manual runs{% endif %} restore only. On a pool runner
+# save ({% if ctx.light %}none: this run has no schedule and no queue, and the weekly nightly.yml saves the audit caches{% else %}the nightly run{% if ctx.merge_queue %} and the merge queue{% endif %}{% endif %}); pull requests{% if not ctx.light %} and manual runs{% endif %} restore only. On a pool runner
 # the host keeps the caches, so the GitHub cache steps skip there. GitHub keeps
 # 10 GB of cache per repository: it evicts the least recently used entries
 # past that, and any entry unused for 7 days. `gh cache list` shows them, and
@@ -79,8 +79,8 @@
 {%- if docs_site %}{% set ns.planned = ns.planned + ['docs'] %}{% endif %}
 {%- set always_jobs = ns.jobs %}
 {#- Staged runs (the `stages` answer): the plan keys that run after the fast gate.
-    The heavy tier is slow by rule; a repository adds its integration, sharded
-    and end-to-end jobs here, and gives each one `fast-gate` in its `needs`.
+    The heavy tier is slow by rule. A repository adds its integration, sharded
+    and end-to-end jobs to the rendered `stages` step (see the comment there).
     Unit tests, lint, type checks and builds stay fast. -#}
 {%- set slow_jobs = ['heavy'] %}
 {%- set ns.jobs = ns.jobs + ns.planned %}
@@ -197,7 +197,7 @@ jobs:
       contents: read
     uses: {{ ctx.uses('plan') }}
     with:
-      lanes: '{{ ctx.heavy_lanes }}'
+      lanes: '{{ ctx.heavy_lanes_staged if stages else ctx.heavy_lanes }}'
       contracts: none
       heavy-events: '["workflow_dispatch"]'
       release-pr-lanes: '[]'
@@ -295,7 +295,10 @@ jobs:
           echo "plan=$plan" >>"$GITHUB_OUTPUT"
 {%- if stages %}
           # One stage per plan key. Slow jobs start only after `fast-gate`
-          # passes; add the integration, sharded and end-to-end jobs here.
+          # passes. To make a job slow: list it here, add `fast-gate` to its
+          # `needs`, test `needs.fast-gate.outputs.verdict == 'pass'` in its
+          # `if:`, and remove it from the `needs` of `fast-gate` (ci-gate keeps
+          # it). A slow job in `fast-gate`'s `needs` would be a cycle.
           stages=$(jq -c --argjson slow '{{ slow_jobs | tojson }}' \
             'with_entries(.value = (if (.key | IN($slow[])) then "slow" else "fast" end))' <<<"$plan")
           echo "stages: $stages"

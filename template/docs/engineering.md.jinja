@@ -90,9 +90,10 @@ departure from a standard) updates this file in the same PR.
 - Stages: `fast-gate` judges lint, the security and supply-chain audits, the
   secrets scan, the unit tests{{ ' and the docs build' if docs_site else '' }}. The heavy tier needs it, so a failed
   fast stage skips the heavy tier and `ci-gate` reports within minutes. To stage
-  an integration, sharded or end-to-end job, add `fast-gate` to its `needs`, its
-  `if:` the test `needs.fast-gate.outputs.verdict == 'pass'`, and its id to the
-  slow list in the `changes` job's `stages` step
+  an integration, sharded or end-to-end job, add its id to the slow list in the
+  `changes` job's `stages` step, add `fast-gate` to its `needs`, test
+  `needs.fast-gate.outputs.verdict == 'pass'` in its `if:`, and remove it from
+  the `needs` of `fast-gate` (`ci-gate` keeps it)
   ([stages](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#stages)).
 {%- endif %}
 {%- if ctx.test_languages or docs_site %}
@@ -107,7 +108,7 @@ departure from a standard) updates this file in the same PR.
   - The docs job runs when `docs/` or `mkdocs.yml` changed.
 {%- endif %}
 {%- endif %}
-- Caches: {{ 'a manual run on main saves' if ctx.light else ('the nightly run and the merge queue save' if ctx.merge_queue else 'the nightly run saves') }} them; pull requests
+- Caches: {% if ctx.light %}no `ci.yml` run saves the test caches (no schedule, no queue), and the weekly `nightly.yml` saves the audit caches. Pull requests{% else %}{{ 'the nightly run and the merge queue save' if ctx.merge_queue else 'the nightly run saves' }} them; pull requests{% endif %}
   only restore. A pool runner uses the host's caches instead of the GitHub
   cache. The `ci.yml` header lists the caches and the 10 GB limit.
 {%- if ctx.is_org %}

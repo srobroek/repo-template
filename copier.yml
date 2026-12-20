@@ -143,8 +143,9 @@ profile:
   help: >-
     CI profile of a private repository. light suits GitHub Free: no schedule
     or merge queue in ci.yml, no heavy tier except on a manual run and a
-    release PR, a weekly audit, hosted runners
-    (ci-workflows docs/test-tiers.md, "The light profile")
+    release PR, a weekly audit
+    (ci-workflows docs/test-tiers.md, "The light profile"). A personal
+    repository also runs on hosted runners only
   when: "{{ visibility == 'private' }}"
   choices:
     light: light

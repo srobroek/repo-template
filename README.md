@@ -185,8 +185,8 @@ New repositories start small, so `stages` defaults to off. The design rule
 stages a repository only when the slow stage takes 10 minutes or more and at
 least three times as long as the fast one. To stage an integration, sharded or
 end-to-end job, add it to the slow list of the `stages` step in `changes`, add
-`fast-gate` to its `needs`, and test `needs.fast-gate.outputs.verdict == 'pass'`
-in its `if:`.
+`fast-gate` to its `needs`, test `needs.fast-gate.outputs.verdict == 'pass'` in
+its `if:`, and remove it from the `needs` of `fast-gate`. `ci-gate` keeps it.
 
 In an organization repository with a merge queue, each `test-<language>` call
 passes `fail-fast-events: '["merge_group"]'`. It matters once the call sets
@@ -203,8 +203,12 @@ monthly allowance and has no rulesets and no merge queue. With `profile: light`:
 - The heavy tier runs on a manual run and on a release PR only.
 - `nightly.yml` runs weekly (Mondays) and holds the audits only: no `since`,
   `plan` or `heavy` job.
-- The rendered docs and the cache note follow: only a manual run on main saves
-  caches.
+- No `ci.yml` run saves test caches: the workflow has no schedule and no queue,
+  and a pull request or a manual run only restores. The weekly nightly run
+  saves the audit caches.
+- The profile changes `ci.yml` and `nightly.yml`. It does not remove the
+  `ci.yml` jobs of a repository without code, and `just test-heavy` stays a
+  stub until you fill it in.
 
 The profile is described in
 [test-tiers.md](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile).
