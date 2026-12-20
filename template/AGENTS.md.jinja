@@ -24,8 +24,7 @@ Instructions for coding agents working in this repository.
   Update them with `copier update --trust`, never by hand.
 - Pin every GitHub Action to a full commit SHA with a version comment.
 - Tests come in three tiers. Put a suite that a pull request cannot afford in
-  `just test-heavy`, not in `just test`. The `ci:heavy` label runs it on a pull
-  request. See [docs/engineering.md](docs/engineering.md#test-tiers).
+  `just test-heavy`, not in `just test`. {{ 'A manual run of `ci.yml` runs it' if ctx.light else 'The `ci:heavy` label runs it on a pull\n  request' }}. See [docs/engineering.md](docs/engineering.md#test-tiers).
 {%- if require_rc %}
 - Releases need a release candidate: run the `release-please` workflow with
   `rc` ticked. Do not tag by hand.

@@ -18,7 +18,15 @@ has:SECURITY.md:only its collaborators can read its issues
 ci+command: just test-terraform
 ci-RUSTC_WRAPPER
 # Test tiers: the plan and heavy jobs, the heavy workflow and the release files.
-ci+types: [opened, synchronize, reopened, ready_for_review, labeled]
+# The light profile: no label trigger, no schedule, no queue, a weekly audit.
+ci+types: [opened, synchronize, reopened, ready_for_review]
+ci-labeled
+ci-schedule:
+ci+heavy-label: ""
+ci+merge-queue: "false"
+ci-fast-gate
+has:.github/workflows/nightly.yml:cron: "17 3 * * 1"
+has:.github/workflows/nightly.yml:Light profile
 ci+uses: ./.github/workflows/heavy.yml
 ci+heavy-events: '["workflow_dispatch"]'
 ci+release-pr-heavy: true
@@ -29,7 +37,6 @@ has:.github/workflows/rc-gate.yml:workflows: [ci]
 file+.github/workflows/heavy.yml
 file+.github/workflows/rc-gate.yml
 file+.github/release-families.yml
-has:.github/workflows/nightly.yml:uses: ./.github/workflows/heavy.yml
+has:.github/workflows/nightly.yml:Weekly and on demand
 has:justfile:test-heavy:
 -Release gate: release/rc-gate
-has:.github/workflows/nightly.yml:"class":"hosted"

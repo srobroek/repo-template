@@ -52,3 +52,11 @@ has:.github/workflows/nightly.yml:uses: ./.github/workflows/heavy.yml
 has:justfile:test-heavy:
 +Release gate: release/rc-gate (not required yet)
 has:.github/workflows/nightly.yml:"class":"heavy"
+# Stages: a fast gate, the heavy tier behind it, ci-gate names it, shards fail fast in the queue.
+ci+  fast-gate:
+ci+      stage: fast
+ci+      stage-gate: fast-gate
+ci+    needs: [plan, fast-gate]
+ci+      fail-fast-events: '["merge_group"]'
+ci+      stages: ${{ needs.changes.outputs.stages }}
+ci+"stage":"slow"

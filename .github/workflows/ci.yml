@@ -2,7 +2,7 @@
 ---
 # The template's own CI. Each job renders answer sets and runs the rendered
 # repository's `just ci`, so a green run means a new repository starts green.
-# The rendered callers pin srobroek/ci-workflows v1.2.0. The tests check each
+# The rendered callers pin a srobroek/ci-workflows release (copier.yml). The tests check each
 # call against the interface of the workflow at that commit (tests/callers.py),
 # and `just ci` runs actionlint, zizmor and pinact on the rendered workflows.
 # The required status check is "ci-gate / verdict". srobroek is a personal

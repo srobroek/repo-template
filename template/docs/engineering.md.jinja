@@ -80,7 +80,22 @@ departure from a standard) updates this file in the same PR.
 - `ci.yml`: the shared lint, security, supply-chain and secrets workflows,
   this repository's test jobs, the `plan` and `heavy` jobs of the heavy tier,
   and `ci-gate`. The shared checks run on every
-  ready pull request{{ ', in the merge queue' if ctx.merge_queue else '' }} and nightly. `ci-gate / verdict` is the only required check.
+  ready pull request{{ ', in the merge queue' if ctx.merge_queue else '' }}{{ '' if ctx.light else ' and nightly' }}. `ci-gate / verdict` is the only required check.
+{%- if ctx.light %}
+  This repository uses the light profile (private, GitHub Free): `ci.yml` has no
+  schedule, no merge queue and no `labeled` trigger, and the audits run weekly
+  ([the light profile](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile)).
+{%- endif %}
+{%- if stages %}
+- Stages: `fast-gate` judges lint, the security and supply-chain audits, the
+  secrets scan, the unit tests{{ ' and the docs build' if docs_site else '' }}. The heavy tier needs it, so a failed
+  fast stage skips the heavy tier and `ci-gate` reports within minutes. To stage
+  an integration, sharded or end-to-end job, add its id to the slow list in the
+  `changes` job's `stages` step, add `fast-gate` to its `needs`, test
+  `needs.fast-gate.outputs.verdict == 'pass'` in its `if:`, and remove it from
+  the `needs` of `fast-gate` (`ci-gate` keeps it)
+  ([stages](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#stages)).
+{%- endif %}
 {%- if ctx.test_languages or docs_site %}
 - On a pull request, the `changes` job plans the jobs below. A change to
   `mise.toml`, `mise.lock`, the `justfile` or `ci.yml` selects all of them,
@@ -93,7 +108,7 @@ departure from a standard) updates this file in the same PR.
   - The docs job runs when `docs/` or `mkdocs.yml` changed.
 {%- endif %}
 {%- endif %}
-- Caches: {{ 'the nightly run and the merge queue save' if ctx.merge_queue else 'the nightly run saves' }} them; pull requests
+- Caches: {% if ctx.light %}no `ci.yml` run saves the test caches (no schedule, no queue), and the weekly `nightly.yml` saves the audit caches. Pull requests{% else %}{{ 'the nightly run and the merge queue save' if ctx.merge_queue else 'the nightly run saves' }} them; pull requests{% endif %}
   only restore. A pool runner uses the host's caches instead of the GitHub
   cache. The `ci.yml` header lists the caches and the 10 GB limit.
 {%- if ctx.is_org %}
@@ -105,9 +120,8 @@ departure from a standard) updates this file in the same PR.
   hosted.
 {%- endif %}
 - `nightly.yml`: the full supply-chain audit, the security scan and the
-  history secret scan{{ ', plus CodeQL and the SARIF upload' if ctx.public else '' }}. Its `since`, `plan` and `heavy` jobs run the heavy
-  tier on a night with new commits; the audits never wait for them.
-- `heavy.yml`: the heavy test tier, called by `ci.yml`, `nightly.yml`{{ ' and `release.yml`' if require_rc else '' }}.
+  history secret scan{{ ', plus CodeQL and the SARIF upload' if ctx.public else '' }}{{ ', every Monday' if ctx.light else '' }}.{{ '' if ctx.light else ' Its `since`, `plan` and `heavy` jobs run the heavy\n  tier on a night with new commits; the audits never wait for them.' }}
+- `heavy.yml`: the heavy test tier, called by `ci.yml`{{ '' if ctx.light else ', `nightly.yml`' }}{{ ' and `release.yml`' if require_rc else '' }}.
 - `release-please.yml`: the release PR and the GitHub release, through the
   release App.{{ ' Run with `rc` ticked, it cuts a release candidate.' if require_rc else '' }}
 - `rc-gate.yml`: the `release/rc-gate` status on release PRs{{ ' and merge-queue heads' if ctx.merge_queue else '' }}.
@@ -145,11 +159,15 @@ CI splits the tests into three tiers
 
 The heavy tier runs in these cases:
 
+{% if not ctx.light -%}
 - a pull request with the `ci:heavy` label, once it is ready for review
   (`ci.yml` listens for `labeled`);
+{% endif -%}
 - a manual run of `ci.yml`;
+{%- if not ctx.light %}
 - a night with a commit since the last successful nightly (`nightly.yml`). The
   scheduled run of `ci.yml` never starts it, so the tier runs once a night;
+{%- endif %}
 {%- if require_rc %}
 - the run of a release candidate (`release.yml`). A release PR does not run it:
   `release-pr-heavy` is false in `ci.yml`.

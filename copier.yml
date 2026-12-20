@@ -138,6 +138,30 @@ security_contact:
     Use an email address, or leave it empty.
     {% endif %}
 
+profile:
+  type: str
+  help: >-
+    CI profile of a private repository. light suits GitHub Free: no schedule
+    or merge queue in ci.yml, no heavy tier except on a manual run and a
+    release PR, a weekly audit
+    (ci-workflows docs/test-tiers.md, "The light profile"). A personal
+    repository also runs on hosted runners only
+  when: "{{ visibility == 'private' }}"
+  choices:
+    light: light
+    standard: standard
+  default: "{{ 'light' if owner_type == 'user' else 'standard' }}"
+
+stages:
+  type: bool
+  help: >-
+    Run the fast jobs first, and the slow jobs only when they pass? Pick yes
+    when the slow stage takes 10 minutes or more and at least three times as
+    long as the fast one (ci-workflows docs/test-tiers.md#stages). The heavy
+    tier is the slow stage here; add integration, sharded and end-to-end jobs
+    to it
+  default: false
+
 docs_site:
   type: bool
   help: Publish a docs site on GitHub Pages?
@@ -186,12 +210,12 @@ speckit_integration:
 ciwf_sha:
   type: str
   when: false
-  default: 4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b
+  default: e2601ee30bda150d674c72f3210d7fdfb3098dbf
 
 ciwf_version:
   type: str
   when: false
-  default: v1.4.0
+  default: v1.6.0
 
 _tasks:
   # A list runs without a shell, so no answer is parsed as shell syntax.

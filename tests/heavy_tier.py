@@ -7,7 +7,11 @@
 - Every call of heavy.yml sits in a job with the id `heavy`.
 - ci.yml: `labeled` among the pull_request types, a `plan` and a `heavy` job,
   ci-gate needs both, and the plan's release-pr-heavy follows require_rc.
-- nightly.yml: since -> plan -> heavy, and no audit job waits for them.
+  With the stages answer, `heavy` also needs `fast-gate` and its verdict, and
+  ci-gate names `fast-gate` as its stage-gate. With the light profile: no
+  `labeled` type, no schedule, heavy-label empty and merge-queue false.
+- nightly.yml: since -> plan -> heavy, and no audit job waits for them. With
+  the light profile: a weekly schedule and no since, plan or heavy job.
 - release-families.yml: the heavy gate, and the component's require-rc.
 - rc-gate.yml: lists `release` among the workflow_run workflows only with
   require_rc.
@@ -49,6 +53,9 @@ def needs_of(job: dict) -> list[str]:
 
 answers = yaml.safe_load(Path(".copier-answers.yml").read_text(encoding="utf-8"))
 require_rc = bool(answers.get("require_rc", False))
+staged = bool(answers.get("stages", False))
+light = answers.get("visibility") == "private" and answers.get("profile") == "light"
+merge_queue = answers.get("visibility") == "public" and answers.get("owner_type") == "organization"
 
 # heavy.yml
 heavy = load(WORKFLOWS / "heavy.yml")
@@ -71,27 +78,46 @@ for path in sorted(WORKFLOWS.glob("*.yml")):
             callers.append(path.name)
             need(job_id == "heavy", f"{path.name}: the job that calls heavy.yml is `{job_id}`, not `heavy`")
             need("runs-on" in (job.get("with") or {}), f"{path.name}: {job_id} passes no runs-on")
-need(sorted(callers) == sorted(["ci.yml", "nightly.yml"] + (["release.yml"] if require_rc else [])), f"heavy.yml is called from {callers}")
+need(sorted(callers) == sorted(["ci.yml"] + ([] if light else ["nightly.yml"]) + (["release.yml"] if require_rc else [])), f"heavy.yml is called from {callers}")
 
 # ci.yml
 ci = load(WORKFLOWS / "ci.yml")
-need("labeled" in ci["on"]["pull_request"]["types"], "ci.yml: pull_request needs the labeled type")
+need(("labeled" in ci["on"]["pull_request"]["types"]) is not light, "ci.yml: pull_request has the labeled type exactly outside the light profile")
+need(("schedule" in ci["on"]) is not light, "ci.yml: a schedule exactly outside the light profile")
 cijobs = ci["jobs"]
 plan = cijobs["plan"]
 need((plan["with"]["heavy-events"]) == '["workflow_dispatch"]', "ci.yml: the nightly owns the schedule, so heavy-events is the dispatch only")
 need(plan["with"]["release-pr-heavy"] is (not require_rc), "ci.yml: release-pr-heavy is the opposite of require_rc")
 need(plan["with"]["contracts"] == "none", "ci.yml: contracts none")
 need(plan["with"]["release-pr-lanes"] == "[]", "ci.yml: release-pr-lanes names no lane that the lane file lacks")
-need(cijobs["heavy"]["needs"] == "plan", "ci.yml: heavy needs plan")
+if light:
+    need(plan["with"].get("heavy-label") == "" and plan["with"].get("merge-queue") == "false", "ci.yml: the light profile sets heavy-label empty and merge-queue false")
+need(needs_of(cijobs["heavy"]) == (["plan", "fast-gate"] if staged else ["plan"]), "ci.yml: heavy needs plan, and fast-gate when staged")
 need("needs.plan.outputs.heavy == 'true'" in cijobs["heavy"]["if"], "ci.yml: heavy runs only when plan selects it")
+need(("needs.fast-gate.outputs.verdict == 'pass'" in cijobs["heavy"]["if"]) is staged, "ci.yml: heavy tests the fast gate's verdict exactly when staged")
 need({"plan", "heavy", "changes"} <= set(needs_of(cijobs["ci-gate"])), "ci.yml: ci-gate needs changes, plan and heavy")
+need(("fast-gate" in cijobs) is staged, "ci.yml: a fast-gate job exactly when staged")
+if staged:
+    fast = cijobs["fast-gate"]
+    need(fast["with"]["stage"] == "fast" and fast["with"]["planner"] == "changes", "ci.yml: fast-gate runs ci-gate.yml with stage fast")
+    need(sorted(needs_of(fast)) == sorted(j for j in needs_of(cijobs["ci-gate"]) if j not in ("fast-gate", "heavy")), "ci.yml: fast-gate needs every fast job and nothing slow")
+    need("fast-gate" in needs_of(cijobs["ci-gate"]) and cijobs["ci-gate"]["with"].get("stage-gate") == "fast-gate", "ci.yml: ci-gate names fast-gate as its stage-gate")
+    need("stages" in cijobs["changes"]["outputs"], "ci.yml: changes outputs the stages")
+for name, job in cijobs.items():
+    if name.startswith("test-") and str(job.get("uses", "")).startswith("srobroek/ci-workflows/.github/workflows/test.yml"):
+        need((job["with"].get("fail-fast-events") == '["merge_group"]') is merge_queue, f"ci.yml: {name} fails fast in the merge queue exactly when there is one")
 need("plan" in needs_of(cijobs["changes"]), "ci.yml: changes needs plan")
 
 # nightly.yml
-nightly = load(WORKFLOWS / "nightly.yml")["jobs"]
-need(needs_of(nightly["plan"]) == ["since"], "nightly.yml: plan needs since")
-need(needs_of(nightly["heavy"]) == ["plan"], "nightly.yml: heavy needs plan")
-need(nightly["plan"]["with"]["nightly-changed"] == "${{ needs.since.outputs.changed }}", "nightly.yml: plan gets nightly-changed")
+nightly_doc = load(WORKFLOWS / "nightly.yml")
+nightly = nightly_doc["jobs"]
+if light:
+    need(not {"since", "plan", "heavy"} & set(nightly), "nightly.yml: the light profile has no since, plan or heavy job")
+    need(nightly_doc["on"]["schedule"][0]["cron"].split()[-1] == "1", "nightly.yml: the light profile runs weekly")
+else:
+    need(needs_of(nightly["plan"]) == ["since"], "nightly.yml: plan needs since")
+    need(needs_of(nightly["heavy"]) == ["plan"], "nightly.yml: heavy needs plan")
+    need(nightly["plan"]["with"]["nightly-changed"] == "${{ needs.since.outputs.changed }}", "nightly.yml: plan gets nightly-changed")
 for name in AUDITS:
     if name in nightly:
         need(not {"since", "plan", "heavy"} & set(needs_of(nightly[name])), f"nightly.yml: {name} must run every night, whatever `since` says")

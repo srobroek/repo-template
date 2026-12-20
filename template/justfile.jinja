@@ -38,8 +38,8 @@ test:{% for l in ctx.test_languages %} test-{{ l }}{% endfor %}
 
 # The heavy test tier, T3: suites that a pull request run cannot afford, such as
 # real external environments, cross-OS legs and long fuzz runs. CI runs this
-# recipe from .github/workflows/heavy.yml, on the `ci:heavy` label, on a night
-# with new commits, on a manual run{% if require_rc %}, in a release candidate's run{% else %} and on a release PR{% endif %}. `just test` and
+# recipe from .github/workflows/heavy.yml, {% if not ctx.light %}on the `ci:heavy` label, on a night
+# with new commits, {% endif %}on a manual run{% if require_rc %}, in a release candidate's run{% else %} and on a release PR{% endif %}. `just test` and
 # `just ci` do not run it. Put the commands of the heavy suites here.
 test-heavy:
     @echo "no heavy suites yet"
