@@ -354,8 +354,8 @@ checks:
 - that the staged-secret hook blocks a staged token
 - the settings script against a stub `gh`: it continues after a refused
   setting, and a rerun updates the ruleset instead of adding one. It enables
-  immutable releases once, skips the call when they are on, and warns and
-  continues when the call is refused
+  immutable releases once, makes no call when the setting is `enabled` or
+  only `enforced_by_owner`, and warns and finishes when the call is refused
 
 The answer sets cover each language alone, plus one render with every
 language.
