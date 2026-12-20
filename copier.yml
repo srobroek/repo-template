@@ -210,12 +210,12 @@ speckit_integration:
 ciwf_sha:
   type: str
   when: false
-  default: e2601ee30bda150d674c72f3210d7fdfb3098dbf
+  default: 51c40a2dbe3460dab1a023b5551ab0dbb2f9285b
 
 ciwf_version:
   type: str
   when: false
-  default: v1.6.0
+  default: v1.9.1
 
 _tasks:
   # A list runs without a shell, so no answer is parsed as shell syntax.
