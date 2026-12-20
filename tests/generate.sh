@@ -58,6 +58,10 @@ log "the ci-workflows pin, its interface and the managed-CI header"
 # actionlint, zizmor and pinact check the rest in `just ci` below.
 uvx --quiet --with pyyaml python "$root/tests/callers.py" .github/workflows ${CIWF_SOURCE:+--source "$CIWF_SOURCE"} ||
   fail "a ci-workflows call does not match the workflow it pins"
+# The rc-gate caller runs on pull_request, so the pinned rc-gate.yml must have a
+# job for that event: an older pin accepts it and posts no status.
+uvx --quiet --with pyyaml python "$root/tests/rc_gate_pin.py" .github/workflows ${CIWF_SOURCE:+--source "$CIWF_SOURCE"} ||
+  fail "the rc-gate trigger and the ci-workflows pin disagree"
 while IFS= read -r f; do
   [ "$(head -n 1 "$f")" = "$header" ] || fail "$f does not start with the managed-CI header"
 done < <(find .github/workflows -name '*.yml')
