@@ -197,17 +197,24 @@ done
 grep -qF 'was refused' "$scratch/setup-first.out" || fail "the auto-merge refusal was not reported"
 grep -qx "GET repos/$repo/immutable-releases" "$scratch/gh-first.log" || fail "the first run did not read the immutable releases setting"
 grep -qx "PUT repos/$repo/immutable-releases" "$scratch/gh-first.log" || fail "the first run did not enable immutable releases"
-# Already enabled (or enforced by the owner): the rerun makes no PUT.
-: >"$scratch/gh-enabled.log"
-GH_LOG=$scratch/gh-enabled.log GH_IMMUTABLE=true PATH="$scratch/bin:$PATH" \
-  bash scripts/setup-repo.sh >"$scratch/setup-enabled.out" 2>&1 || fail "setup-repo.sh failed when immutable releases were on"
-if grep -qx "PUT repos/$repo/immutable-releases" "$scratch/gh-enabled.log"; then fail "setup-repo.sh set immutable releases that were already on"; fi
+# Enabled, or enforced by the owner alone: the script makes no PUT.
+for state in enabled owner-enforced; do
+  case $state in
+    enabled) state_json='{"enabled":true,"enforced_by_owner":false}' ;;
+    owner-enforced) state_json='{"enabled":false,"enforced_by_owner":true}' ;;
+  esac
+  : >"$scratch/gh-$state.log"
+  GH_LOG=$scratch/gh-$state.log GH_IMMUTABLE_JSON=$state_json PATH="$scratch/bin:$PATH" \
+    bash scripts/setup-repo.sh >"$scratch/setup-$state.out" 2>&1 || fail "setup-repo.sh failed when immutable releases were $state"
+  grep -qx "GET repos/$repo/immutable-releases" "$scratch/gh-$state.log" || fail "the $state run did not read the immutable releases setting"
+  if grep -qx "PUT repos/$repo/immutable-releases" "$scratch/gh-$state.log"; then fail "setup-repo.sh set immutable releases that were $state"; fi
+done
 # A refused PUT warns with the command and the script goes on.
 : >"$scratch/gh-refused.log"
 GH_LOG=$scratch/gh-refused.log GH_IMMUTABLE_REFUSE=1 PATH="$scratch/bin:$PATH" \
   bash scripts/setup-repo.sh >"$scratch/setup-refused.out" 2>&1 || fail "setup-repo.sh stopped when immutable releases were refused"
 grep -qF "warning: gh api --method PUT repos/$repo/immutable-releases failed" "$scratch/setup-refused.out" || fail "the immutable releases refusal was not reported"
-grep -qx "PUT repos/$repo/actions/permissions" "$scratch/gh-refused.log" || fail "setup-repo.sh stopped after the refused immutable releases setting"
+grep -qx '==> Done' "$scratch/setup-refused.out" || fail "setup-repo.sh did not finish after the refused immutable releases setting"
 grep -qx "PUT repos/$repo/actions/permissions" "$scratch/gh-first.log" ||
   fail "setup-repo.sh stopped after the refused auto-merge setting"
 if grep -qF 'Ruleset: skipped' <<<"$out"; then

@@ -3,8 +3,9 @@
 # $GH_LOG as "<method> <path>", refuses the auto-merge PATCH as a GitHub Free
 # private repository does, reports no Pages site, and lists the ruleset id in
 # $GH_RULESET_ID as the repository's own "main" ruleset. Immutable releases
-# read as enabled when $GH_IMMUTABLE is true, and the PUT is refused when
-# $GH_IMMUTABLE_REFUSE is set.
+# read from the JSON in $GH_IMMUTABLE_JSON (default: both fields false) with
+# the caller's --jq filter, and the PUT is refused when $GH_IMMUTABLE_REFUSE
+# is set.
 set -euo pipefail
 [ "${1:-}" = auth ] && exit 0
 [ "${1:-}" = api ] || {
@@ -12,7 +13,7 @@ set -euo pipefail
   exit 2
 }
 shift
-method=GET path="" input=false
+method=GET path="" input=false filter=.
 while [ $# -gt 0 ]; do
   case "$1" in
     --method)
@@ -20,7 +21,10 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --input) input=true && shift ;;
-    --jq | -q) shift ;;
+    --jq | -q)
+      filter=$2
+      shift
+      ;;
     --paginate) ;;
     -*) ;;
     *) path=$1 ;;
@@ -38,7 +42,10 @@ case "$method $path" in
     fi
     ;;
   "GET repos/"*/pages) exit 1 ;;
-  "GET repos/"*/immutable-releases) echo "${GH_IMMUTABLE:-false}" ;;
+  "GET repos/"*/immutable-releases)
+    default='{"enabled":false,"enforced_by_owner":false}'
+    jq -r "$filter" <<<"${GH_IMMUTABLE_JSON:-$default}"
+    ;;
   "PUT repos/"*/immutable-releases)
     if [ -n "${GH_IMMUTABLE_REFUSE:-}" ]; then
       echo "gh stub: immutable releases are not available on this plan" >&2
