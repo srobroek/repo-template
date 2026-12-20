@@ -208,9 +208,10 @@ departures".
 on GitHub Free the setting may be unavailable. The script then warns and
 finishes without it.
 
-Check the state with `gh api repos/{{ ctx.repo }}/immutable-releases`. Use an
-account with Administration read access to the repository. `enabled` or
-`enforced_by_owner` must be `true` before you rely on the setting.
+Check the state with `gh api repos/{{ ctx.repo }}/immutable-releases`.
+Use an account with Administration read access to the repository.
+Before you rely on the setting, `enabled` or `enforced_by_owner` must be
+`true`.
 
 - Why: once a release is published, its assets cannot be added, replaced or
   deleted. Its tag cannot be moved or deleted while the release exists. A
