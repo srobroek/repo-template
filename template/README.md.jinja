@@ -50,8 +50,9 @@ Use an account with Administration read access to the repository. `enabled` or
 
 Once a release is published under the setting, GitHub refuses to add, replace
 or delete its assets and to move or delete its tag. A consumer that pins an
-exact tag then always gets the same bytes. The setting covers only releases
-published after it is on.
+exact tag then gets the same commit and the same uploaded assets. GitHub's
+generated source archives aren't covered: their checksums can change. The
+setting covers only releases published after it is on.
 
 - Upload every asset to an unpublished release (GitHub's `draft` state), then
   publish it.

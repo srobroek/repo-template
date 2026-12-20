@@ -215,7 +215,9 @@ Before you rely on the setting, `enabled` or `enforced_by_owner` must be
 
 - Why: once a release is published, its assets cannot be added, replaced or
   deleted. Its tag cannot be moved or deleted while the release exists. A
-  consumer that pins an exact tag always gets the same bytes. The title,
+  consumer that pins an exact tag gets the same commit and the same uploaded
+  assets. GitHub's generated source archives aren't covered: their checksums
+  can change. The title,
   the notes and the prerelease and latest flags stay editable.
 - Scope: the setting covers only releases published after it is on. A deleted
   immutable release keeps its tag name reserved, so the name can never be
