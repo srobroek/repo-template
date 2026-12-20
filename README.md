@@ -19,7 +19,7 @@ A rendered repository has:
 - A `justfile`. Its `just ci` runs the same hooks, checks and tests as CI.
 - prek hooks from remote hook repositories, pinned by tag.
 - Thin GitHub Actions callers of
-  [srobroek/ci-workflows](https://github.com/srobroek/ci-workflows):
+  [sjors-agentic/ci-workflows](https://github.com/sjors-agentic/ci-workflows):
   - `ci.yml`
   - `nightly.yml`
   - `heavy.yml`, the heavy test tier
@@ -81,7 +81,7 @@ A copyleft license adds `CONTRIBUTING.md` and a CLA through cla-assistant.io.
 
 ## CI in a rendered repository
 
-Every workflow starts with the managed-CI header. It calls srobroek/ci-workflows
+Every workflow starts with the managed-CI header. It calls sjors-agentic/ci-workflows
 at one pinned commit, the one that the `v1.6.0` tag names. A template release
 moves the pin, and `copier update` carries it into existing repositories.
 
@@ -137,7 +137,7 @@ moves the pin, and `copier update` carries it into existing repositories.
 ### Test tiers
 
 A rendered repository follows the
-[test tiers](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md)
+[test tiers](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md)
 of ci-workflows:
 
 - T1 runs on a pull request: lint, the type checkers, the build and the unit
@@ -181,7 +181,7 @@ writes a `stages` output with one entry per plan key. Lint, the audits and the
 unit tests stay fast.
 
 New repositories start small, so `stages` defaults to off. The design rule
-([test-tiers.md](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#stages))
+([test-tiers.md](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md#stages))
 stages a repository only when the slow stage takes 10 minutes or more and at
 least three times as long as the fast one. To stage an integration, sharded or
 end-to-end job, add it to the slow list of the `stages` step in `changes`, add
@@ -211,7 +211,7 @@ monthly allowance and has no rulesets and no merge queue. With `profile: light`:
   stub until you fill it in.
 
 The profile is described in
-[test-tiers.md](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile).
+[test-tiers.md](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile).
 
 ### Caches
 

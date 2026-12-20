@@ -46,11 +46,11 @@
 "{{ value | replace('\\', '\\\\') | replace('"', '\\"') }}"
 {%- endmacro -%}
 {%- macro uses(workflow) -%}
-srobroek/ci-workflows/.github/workflows/{{ workflow }}.yml@{{ ciwf_sha }} # {{ ciwf_version }}
+sjors-agentic/ci-workflows/.github/workflows/{{ workflow }}.yml@{{ ciwf_sha }} # {{ ciwf_version }}
 {%- endmacro -%}
 {#- A composite action of ci-workflows, pinned to the same commit. -#}
 {%- macro action(name) -%}
-srobroek/ci-workflows/actions/{{ name }}@{{ ciwf_sha }} # {{ ciwf_version }}
+sjors-agentic/ci-workflows/actions/{{ name }}@{{ ciwf_sha }} # {{ ciwf_version }}
 {%- endmacro -%}
 {#- The one lane of the heavy test tier (T3), as plan.yml's inline lane file. A
     personal account has no runner pool, so its heavy jobs run hosted. force is
@@ -59,7 +59,7 @@ srobroek/ci-workflows/actions/{{ name }}@{{ ciwf_sha }} # {{ ciwf_version }}
 {%- set heavy_lanes = '{"lanes":{"heavy":{"tier":"heavy","class":"' ~ ('heavy' if is_org else 'hosted') ~ '"}},"force":{}}' -%}
 {#- The same lane marked slow, for a staged ci.yml: the fast gate does not wait for it. -#}
 {%- set heavy_lanes_staged = '{"lanes":{"heavy":{"tier":"heavy","stage":"slow","class":"' ~ ('heavy' if is_org else 'hosted') ~ '"}},"force":{}}' -%}
-{%- set header = '# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.' -%}
+{%- set header = '# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.' -%}
 {#- Cache writes: only trusted runs save (the nightly and manual runs on main,
     and the merge queue). Pull requests restore only, so an untrusted change
     never writes a cache entry that a later run restores. -#}

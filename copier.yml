@@ -204,7 +204,7 @@ speckit_integration:
   when: "{{ speckit }}"
   default: claude
 
-# Not asked: the srobroek/ci-workflows commit every caller pins (the commit of
+# Not asked: the sjors-agentic/ci-workflows commit every caller pins (the commit of
 # the tag below). A new template release updates it, and `copier update`
 # carries it into existing repositories.
 ciwf_sha:

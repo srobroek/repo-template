@@ -1,8 +1,8 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 ---
 # The template's own CI. Each job renders answer sets and runs the rendered
 # repository's `just ci`, so a green run means a new repository starts green.
-# The rendered callers pin a srobroek/ci-workflows release (copier.yml). The tests check each
+# The rendered callers pin a sjors-agentic/ci-workflows release (copier.yml). The tests check each
 # call against the interface of the workflow at that commit (tests/callers.py),
 # and `just ci` runs actionlint, zizmor and pinact on the rendered workflows.
 # The required status check is "ci-gate / verdict". srobroek is a personal
@@ -43,7 +43,7 @@ jobs:
     if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     permissions:
       contents: read
-    uses: srobroek/ci-workflows/.github/workflows/lint.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
     with:
       # `just lint` runs prek on every file. This repository has no Rust, Python, JS or Go project.
       recipe: lint
@@ -162,7 +162,7 @@ jobs:
     if: ${{ always() }}
     needs: [lint, generate, update]
     permissions: {}
-    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
     with:
       needs: ${{ toJSON(needs) }}
       plan-adapter: none

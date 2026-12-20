@@ -104,7 +104,7 @@ if staged:
     need("fast-gate" in needs_of(cijobs["ci-gate"]) and cijobs["ci-gate"]["with"].get("stage-gate") == "fast-gate", "ci.yml: ci-gate names fast-gate as its stage-gate")
     need("stages" in cijobs["changes"]["outputs"], "ci.yml: changes outputs the stages")
 for name, job in cijobs.items():
-    if name.startswith("test-") and str(job.get("uses", "")).startswith("srobroek/ci-workflows/.github/workflows/test.yml"):
+    if name.startswith("test-") and str(job.get("uses", "")).startswith("sjors-agentic/ci-workflows/.github/workflows/test.yml"):
         need((job["with"].get("fail-fast-events") == '["merge_group"]') is merge_queue, f"ci.yml: {name} fails fast in the merge queue exactly when there is one")
 need("plan" in needs_of(cijobs["changes"]), "ci.yml: changes needs plan")
 

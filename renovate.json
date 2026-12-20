@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
     "Onboarding config for the Mend Renovate app.",
-    "Not final: ci-workflows v1 is not tagged yet, so there is no shared preset to extend. When v1 is tagged, this file switches to the shared preset, github>srobroek/ci-workflows//renovate/default.",
+    "Not final: ci-workflows v1 is not tagged yet, so there is no shared preset to extend. When v1 is tagged, this file switches to the shared preset, github>sjors-agentic/ci-workflows//renovate/default.",
     "tests/expect holds the golden output of the Copier template, so Renovate skips it: a bump there would fail the golden test."
   ],
   "extends": [
@@ -21,14 +21,14 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "The srobroek/ci-workflows commit and tag that rendered repositories pin (ciwf_sha and ciwf_version in copier.yml)",
+      "description": "The sjors-agentic/ci-workflows commit and tag that rendered repositories pin (ciwf_sha and ciwf_version in copier.yml)",
       "managerFilePatterns": [
         "/^copier\\.yml$/"
       ],
       "matchStrings": [
         "ciwf_sha:\\n(?:[^\\n]*\\n)*?\\s+default: (?<currentDigest>[0-9a-f]{40})\\n(?:[^\\n]*\\n)*?ciwf_version:\\n(?:[^\\n]*\\n)*?\\s+default: (?<currentValue>v[\\w.\\-]+)"
       ],
-      "depNameTemplate": "srobroek/ci-workflows",
+      "depNameTemplate": "sjors-agentic/ci-workflows",
       "datasourceTemplate": "github-tags",
       "versioningTemplate": "semver"
     }

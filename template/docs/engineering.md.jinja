@@ -33,7 +33,7 @@ departure from a standard) updates this file in the same PR.
 {%- if docs_site %}
 | Docs site | mkdocs-material through uvx, on GitHub Pages | `justfile` |
 {%- endif %}
-| CI | thin callers of srobroek/ci-workflows | `.github/workflows/` |
+| CI | thin callers of sjors-agentic/ci-workflows | `.github/workflows/` |
 | Test tiers | pull request, merge queue and heavy; the heavy suites are `just test-heavy` | `justfile`, `.github/workflows/heavy.yml` |
 | Releases | release-please through the org release App{{ '; a release candidate gates each release' if require_rc else '' }} | `release-please-config.json`, `.github/release-families.yml` |
 | Dependencies | Renovate, shared preset | `renovate.json` |
@@ -84,7 +84,7 @@ departure from a standard) updates this file in the same PR.
 {%- if ctx.light %}
   This repository uses the light profile (private, GitHub Free): `ci.yml` has no
   schedule, no merge queue and no `labeled` trigger, and the audits run weekly
-  ([the light profile](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile)).
+  ([the light profile](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile)).
 {%- endif %}
 {%- if stages %}
 - Stages: `fast-gate` judges lint, the security and supply-chain audits, the
@@ -94,7 +94,7 @@ departure from a standard) updates this file in the same PR.
   `changes` job's `stages` step, add `fast-gate` to its `needs`, test
   `needs.fast-gate.outputs.verdict == 'pass'` in its `if:`, and remove it from
   the `needs` of `fast-gate` (`ci-gate` keeps it)
-  ([stages](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md#stages)).
+  ([stages](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md#stages)).
 {%- endif %}
 {%- if ctx.test_languages or docs_site %}
 - On a pull request, the `changes` job plans the jobs below. A change to
@@ -143,7 +143,7 @@ blocks a merge on a red `ci-gate`: check the PR's checks before you merge.
 ## Test tiers
 
 CI splits the tests into three tiers
-([test tiers](https://github.com/srobroek/ci-workflows/blob/main/docs/test-tiers.md)).
+([test tiers](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md)).
 
 - **Pull request (T1):** lint, the type checkers, the build and the unit
   tests. The `changes` job skips the test jobs that a change cannot affect.
