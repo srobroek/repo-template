@@ -280,8 +280,28 @@ making one. The script never prints a secret value. It sets:
 - Repository-level copies of the release App variables and secret, through
   fnox. The script copies them when no organization values reach the
   repository: a personal account, or a private repository.
+- Immutable releases, through `gh api -X PUT repos/OWNER/NAME/immutable-releases`.
+  The script skips the call when the repository already reports `enabled` or
+  `enforced_by_owner`. When the call fails (a private repository on GitHub Free
+  can refuse it), the script warns with the command and continues.
 - Pages from GitHub Actions, with a docs site.
 - Links for the steps without an API: the Renovate App and cla-assistant.io.
+
+### Immutable releases
+
+A rendered repository documents the setting in its README, in
+`docs/engineering.md` and in `AGENTS.md`. Once a release is published, its
+assets cannot be added, replaced or deleted, and its tag cannot be moved or
+deleted while the release exists. The setting covers only releases published
+after it is on, so run the script before the first release. To check the state:
+
+```sh
+gh api repos/OWNER/NAME/immutable-releases   # {"enabled":..,"enforced_by_owner":..}
+```
+
+An organization can enforce the setting for every repository with
+`gh api -X PUT orgs/ORG/settings/immutable-releases -f enforced_repositories=all`.
+A repository then reports `enforced_by_owner: true`.
 
 ## Shared configuration
 
@@ -333,7 +353,9 @@ checks:
 - `just --summary` and `just ci`
 - that the staged-secret hook blocks a staged token
 - the settings script against a stub `gh`: it continues after a refused
-  setting, and a rerun updates the ruleset instead of adding one
+  setting, and a rerun updates the ruleset instead of adding one. It enables
+  immutable releases once, makes no PUT when the setting is `enabled` or
+  only `enforced_by_owner`, and warns and finishes when the call is refused
 
 The answer sets cover each language alone, plus one render with every
 language.

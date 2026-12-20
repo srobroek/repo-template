@@ -38,6 +38,55 @@ merge.{% else %}A release PR runs the heavy tier, and the `release/rc-gate` stat
 it.{% endif %} To change this, answer `require_rc` again with
 `copier update --trust`.
 
+## Immutable releases
+
+`scripts/setup-repo.sh` tries to enable immutable releases with
+`gh api -X PUT repos/{{ ctx.repo }}/immutable-releases`. It can warn and finish
+without the setting: a private repository on GitHub Free may refuse it.
+
+Check the state with `gh api repos/{{ ctx.repo }}/immutable-releases`.
+Use an account with Administration read access to the repository. `enabled` or
+`enforced_by_owner` must be `true`.
+
+Once a release is published under the setting, GitHub refuses to add, replace
+or delete its assets and to move or delete its tag. A consumer that pins an
+exact tag then gets the same commit and the same uploaded assets. GitHub's
+generated source archives aren't covered: their checksums can change. The
+setting covers only releases published after it is on.
+
+- Upload every asset to an unpublished release (GitHub's `draft` state), then
+  publish it.
+{%- if require_rc %}
+  - Release candidates: `release.yml` does this through the shared
+    `release-publish` action. It stages an unpublished prerelease, uploads the
+    assets and publishes.
+  - Stable releases: release-please creates and publishes them. The template
+    uploads no assets to them, so leave `draft` and `force-tag-creation`
+    unset in `release-please-config.json`.
+  - Stable releases with assets: set `"draft": true` together with
+    `"force-tag-creation": true`. Never set `draft` alone: without
+    `force-tag-creation`, GitHub creates the tag only at publish, and
+    release-please loses the previous release. Then add a job that uploads
+    the assets and publishes. Or run `gh release upload` and
+    `gh release edit TAG --draft=false` yourself. Until then the release
+    stays unpublished.
+{%- else %}
+  - The template uploads no assets to a release. release-please creates and
+    publishes it, so leave `draft` and `force-tag-creation` unset in
+    `release-please-config.json`.
+  - A release with assets: set `"draft": true` together with
+    `"force-tag-creation": true`. Never set `draft` alone: without
+    `force-tag-creation`, GitHub creates the tag only at publish, and
+    release-please loses the previous release. Then add a job that uploads
+    the assets and publishes. Or run `gh release upload` and
+    `gh release edit TAG --draft=false` yourself. Until then the release
+    stays unpublished.
+{%- endif %}
+- Recovery: when a publish request fails and the release is still unpublished,
+  retry it on the same release, which stays mutable. When a published release
+  has wrong assets, release a new version. A deleted immutable release keeps
+  its tag name reserved, so never delete and re-create one.
+
 ## Licence
 
 {{ license }}; see [LICENSE](LICENSE).
