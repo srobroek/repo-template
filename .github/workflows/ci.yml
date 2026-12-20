@@ -43,7 +43,7 @@ jobs:
     if: ${{ !cancelled() && github.event.pull_request.draft != true }}
     permissions:
       contents: read
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     with:
       # `just lint` runs prek on every file. This repository has no Rust, Python, JS or Go project.
       recipe: lint
@@ -162,7 +162,7 @@ jobs:
     if: ${{ always() }}
     needs: [lint, generate, update]
     permissions: {}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@27d979ef9ecb8f83dadc5ff693a66b48b36ec86d # v1.2.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
     with:
       needs: ${{ toJSON(needs) }}
       plan-adapter: none

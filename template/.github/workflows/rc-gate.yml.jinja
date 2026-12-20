@@ -12,12 +12,13 @@
 # scripts/setup-repo.sh). It runs as the release App (vars.RELEASE_APP_CLIENT_ID,
 # secrets.RELEASE_APP_PRIVATE_KEY, vars.RELEASE_APP_BOT_LOGIN); the App needs
 # `checks: write` and `statuses: write`. It never checks out this repository's
-# code, so `pull_request_target` is safe here.
+# code. It runs on `pull_request`: GitHub blocks `pull_request_target` in public
+# repositories by default.
 # https://github.com/sjors-agentic/ci-workflows/blob/main/docs/rc-gate.md
 name: rc-gate
 
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] (the called workflow checks out no code)
+  pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 {%- if ctx.merge_queue %}
   merge_group:
