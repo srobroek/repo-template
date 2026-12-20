@@ -19,6 +19,8 @@ repos:
     rev: v0.25.0
     hooks:
       - id: markdownlint-cli2
+        # release-please generates CHANGELOG.md, and its blank lines break MD012.
+        exclude: ^CHANGELOG\.md$
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.12.0.1
     hooks:

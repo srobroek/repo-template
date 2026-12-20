@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "simple",
+  "include-v-in-tag": true,
+  "bootstrap-sha": "b2769e4efdaded364c1cf6135396b1cc8260cc21",
+  "bump-minor-pre-major": false,
+  "packages": {
+    ".": {
+      "initial-version": "1.0.0",
+      "changelog-path": "CHANGELOG.md"
+    }
+  }
+}
