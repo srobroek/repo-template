@@ -51,6 +51,13 @@ copier_clean copy --trust --defaults --vcs-ref HEAD --quiet \
 cd "$dest"
 [ -f .copier-answers.yml ] || fail "no .copier-answers.yml"
 
+log "the prek config holds the ci-workflows baseline settings"
+# presets/prek/base.yaml in ci-workflows: both hook types install, and no hook runs on release-please output.
+grep -qF 'default_install_hook_types: [pre-commit, commit-msg]' .pre-commit-config.yaml ||
+  fail ".pre-commit-config.yaml does not install the commit-msg hooks"
+grep -qF 'CHANGELOG\.md|\.release-please-manifest\.json' .pre-commit-config.yaml ||
+  fail ".pre-commit-config.yaml does not exclude the release-please files"
+
 log "the ci-workflows pin, its interface and the managed-CI header"
 # The rendered callers pin a real ci-workflows release. Every call must match
 # the interface of the workflow at that commit (inputs, required inputs,
