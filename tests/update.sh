@@ -63,9 +63,11 @@ grep -qF 'repository fixture' "$dest/.gitleaks.toml" || fail "the repository's a
 if grep -q '\.rej$' < <(git -C "$dest" ls-files -mo --exclude-standard); then
   fail "copier update left conflicts"
 fi
-# An existing Python project. Template v0 has no sample tests and an old
-# hatchling pin; v1 (the working tree) adds the tests and moves the pin, as the
-# test-defaults release does. The update must change neither.
+# An existing Python project. Template v0 has no sample tests, none of the new
+# test dependencies and an old hatchling pin; v1 (the working tree) adds them
+# and the tests, and moves the pin, as the test-defaults release does. The
+# update must change neither pyproject.toml nor uv.lock, so `uv lock --check`
+# still passes.
 py_tpl=$scratch/py-template
 py_dest=$scratch/py-repo
 mkdir -p "$py_tpl"
@@ -73,16 +75,27 @@ git -C "$root" ls-files -z --cached --others --exclude-standard |
   (cd "$root" && xargs -0 cp --parents -t "$py_tpl")
 git -C "$py_tpl" init -q -b main
 rm -r "$py_tpl"/template/tests/*test_snapshots.py* "$py_tpl"/template/tests/*__snapshots__*
-sed -i 's/hatchling==1\.33\.0/hatchling==1.0.0/' "$py_tpl"/template/*pyproject.toml*
+sed -i -e 's/hatchling==1\.33\.0/hatchling==1.0.0/' \
+  -e '/"\(inline-snapshot\|pytest-\(randomly\|socket\|timeout\|xdist\)\|syrupy\|time-machine\)==/d' \
+  "$py_tpl"/template/*pyproject.toml*
 git -C "$py_tpl" add -A
 commit "$py_tpl" "template v0"
 
 copier copy --trust --defaults --skip-tasks --quiet \
   --data-file "$root/tests/answers/python.yml" "$py_tpl" "$py_dest"
 git -C "$py_dest" init -q -b main
+grep -qF 'hatchling==1.0.0' "$py_dest/pyproject.toml" || fail "the v0 render has no old pin"
+! grep -qF 'pytest-xdist==' "$py_dest/pyproject.toml" || fail "the v0 render has the new test dependencies"
+# Skipped with a notice when uv is missing, as the copy task does.
+have_uv=false
+if command -v uv >/dev/null 2>&1; then
+  have_uv=true
+  (cd "$py_dest" && uv lock --quiet)
+else
+  echo "update: uv is not installed; skipped the lockfile check" >&2
+fi
 git -C "$py_dest" add -A
 commit "$py_dest" "render"
-grep -qF 'hatchling==1.0.0' "$py_dest/pyproject.toml" || fail "the v0 render has no old pin"
 
 git -C "$root" ls-files -z --cached --others --exclude-standard |
   (cd "$root" && xargs -0 cp --parents -t "$py_tpl")
@@ -94,4 +107,8 @@ commit "$py_tpl" "template v1"
 grep -qF 'hatchling==1.0.0' "$py_dest/pyproject.toml" || fail "update changed the project's pyproject.toml"
 [ ! -e "$py_dest/tests/test_snapshots.py" ] || fail "update added a sample test"
 [ ! -e "$py_dest/tests/__snapshots__" ] || fail "update added a snapshot"
+if $have_uv; then
+  ! grep -qF 'pytest-xdist==' "$py_dest/pyproject.toml" || fail "update added the test dependencies"
+  (cd "$py_dest" && uv lock --check --quiet) || fail "uv.lock is stale after the update"
+fi
 echo "update: passed"

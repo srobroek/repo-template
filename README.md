@@ -258,8 +258,12 @@ days.
   it, then `uv lock --check`, then pyright. `pyproject.toml` sets
   `python-downloads = "manual"`, so uv uses the Python that mise installs.
 - A new Python project gets these pytest defaults, pinned in `pyproject.toml`.
-  `copier update` leaves `pyproject.toml` alone and adds no sample tests. An
-  existing project keeps its lockfile and test behavior:
+  **`copier update` does not change `pyproject.toml` and adds no sample
+  tests.** A template change to it (a new dependency, a tool pin, a pytest
+  setting) reaches only new projects; an existing project copies what it
+  wants, then runs `uv lock`. The update cannot refresh `uv.lock` itself:
+  copier runs tasks before it re-applies the project's own edits. The
+  defaults:
   - pytest-xdist, opt-in with `-n auto --dist loadgroup`.
   - pytest-randomly.
   - pytest-timeout (60 s, thread method).
