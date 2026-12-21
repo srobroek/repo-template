@@ -49,6 +49,22 @@ repos:
     rev: v6.3.0
     hooks:
       - id: reuse-lint-file
+  # Schema checks for the files this repository renders. CI validates its
+  # config files with Sourcemeta jsonschema (ci-workflows validate-config).
+  - repo: https://github.com/python-jsonschema/check-jsonschema
+    rev: 0.40.0
+    hooks:
+      - id: check-github-workflows
+      - id: check-github-issue-config
+      - id: check-github-issue-forms
+      - id: check-renovate
+{%- if containerfile %}
+  # The wrapper ships the hadolint binary, so the hook needs no Docker.
+  - repo: https://github.com/AleksaC/hadolint-py
+    rev: v2.17.0
+    hooks:
+      - id: hadolint
+{%- endif %}
 {%- if ctx.python %}
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.8
@@ -79,6 +95,12 @@ repos:
         entry: lychee --offline --no-progress
         language: system
         types: [markdown]
+      # Structural rules from sgconfig.yml; rules/ starts empty.
+      - id: ast-grep
+        name: ast-grep scan
+        entry: ast-grep scan
+        language: system
+        types: [text]
       - id: pinact
         name: pinact (full SHA pins, offline)
         entry: pinact run --check

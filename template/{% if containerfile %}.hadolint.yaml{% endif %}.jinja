@@ -1,0 +1,13 @@
+---
+# hadolint baseline (https://github.com/hadolint/hadolint#configure).
+# The pre-commit hook lints every Containerfile and Dockerfile.
+# Fail on warnings and errors; info and style findings only print.
+failure-threshold: warning
+# Registries that FROM may pull from. Empty: any registry is allowed. List
+# the trusted ones to enable rule DL3026.
+trustedRegistries: []
+# Ignore a rule only with a reason on the line above it.
+ignored:
+  # DL3008: apt-get install without a pinned version. A base image bump
+  # moves the package versions anyway, and Renovate cannot bump apt pins.
+  - DL3008

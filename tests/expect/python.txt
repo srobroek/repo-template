@@ -50,3 +50,6 @@ has:.github/workflows/nightly.yml:uses: ./.github/workflows/heavy.yml
 has:justfile:test-heavy:
 -Release gate: release/rc-gate
 has:.github/workflows/nightly.yml:"class":"heavy"
+# No containerfile answer: no hadolint baseline. uv compiles bytecode.
+file-.hadolint.yaml
+has:mise.toml:UV_COMPILE_BYTECODE = "1"

@@ -61,3 +61,7 @@ ci+    needs: [plan, fast-gate]
 ci+      fail-fast-events: '["merge_group"]'
 ci+      stages: ${{ needs.changes.outputs.stages }}
 ci+"stage":"slow"
+# Containerfile baseline: only when asked (containerfile: true).
+file+.hadolint.yaml
+has:.pre-commit-config.yaml:id: hadolint
+has:mise.toml:UV_COMPILE_BYTECODE = "1"
