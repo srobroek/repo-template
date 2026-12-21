@@ -382,7 +382,7 @@ jobs:
       runs-on: {{ ctx.runs_on() }}
 {%- endif %}
 
-  # The only required check. It fails on a draft, and unless every job above
+  # The required check for this workflow. It fails on a draft, and unless every job above
   # succeeded or was skipped by the plan: `heavy` is skipped unless the plan
   # selected it.
   ci-gate:

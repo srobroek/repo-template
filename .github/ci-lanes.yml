@@ -15,13 +15,34 @@ lanes:
   # runs this lane and nothing else.
   lint: {}
   # prek on every file, when the hooks or their configuration change: the changed-file lint above
-  # would not recheck the files that the new rules now cover.
+  # would not recheck the files that the new rules now cover. A path on no list is a possible
+  # lint configuration (a new typos.toml, say), so it runs this lane. Only content that the
+  # changed-file lint covers in full is excluded: the Jinja sources, the shared task files, the
+  # licence texts, copier.yml and the known answer sets and expectations.
   lint-all:
     paths:
-      - ".pre-commit-config.yaml"
-      - ".markdownlint-cli2.yaml"
-      - "mise.toml"
-      - "Taskfile.yml"
+      - "**"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!LICENSE"
+      - "!.gitignore"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!template/**"
+      - "!includes/**"
+      - "!tasks/**"
+      - "!licenses/**"
+      - "!copier.yml"
+      - "!tests/generate.sh"
+      - "!tests/callers.py"
+      - "!tests/heavy_tier.py"
+      - "!tests/plan_paths.py"
+      - "!tests/prek_baseline.py"
+      - "!tests/manifests.py"
+      - "!tests/gh-stub.sh"
+      - "!tests/answers/{everything,go,python,rust,shell,terraform,ts}.yml"
+      - "!tests/expect/{everything,go,python,rust,shell,terraform,ts}.txt"
   update:
     paths:
       - "**"
