@@ -11,12 +11,17 @@ departure from a standard) updates this file in the same PR.
 | --- | --- | --- |
 | Tools | mise | `mise.toml` |
 | Task runner | just | `justfile` |
+| Config schemas | check-jsonschema (prek hook) for the workflow, issue-form and Renovate files. The ci-workflows `validate-config` part (Sourcemeta jsonschema) runs in CI only once the lint caller enables the `config` part | `.pre-commit-config.yaml` |
+| Code rules | ast-grep (`ast-grep scan`); add a rule file to `rules/` | `sgconfig.yml`, `rules/`, `mise.toml` |
 | Git hooks | prek; remote hooks pinned by tag, local hooks for toolchain formatters | `.pre-commit-config.yaml` |
+{%- if containerfile %}
+| Containers | hadolint (prek hook, no Docker needed); no Containerfile is rendered | `.hadolint.yaml`, `.pre-commit-config.yaml` |
+{%- endif %}
 {%- if ctx.rust %}
 | Rust | stable toolchain through mise, edition 2024; cargo-nextest for tests; sccache as `RUSTC_WRAPPER` | `mise.toml`, `Cargo.toml`, `.cargo/config.toml` |
 {%- endif %}
 {%- if ctx.python %}
-| Python | uv, hatchling, pytest, pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
+| Python | uv (`UV_COMPILE_BYTECODE=1`), hatchling, pytest, pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
 {%- endif %}
 {%- if ctx.ts %}
 | TypeScript | {{ ts_package_manager }}, {{ 'vitest' if ctx.pnpm else 'bun test' }}, Biome (prek hook) | `mise.toml`, `package.json`, `.pre-commit-config.yaml` |

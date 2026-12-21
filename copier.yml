@@ -167,6 +167,11 @@ docs_site:
   help: Publish a docs site on GitHub Pages?
   default: false
 
+containerfile:
+  type: bool
+  help: Add a hadolint baseline for Containerfiles?
+  default: false
+
 require_rc:
   type: bool
   help: >-

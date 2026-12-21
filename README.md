@@ -67,6 +67,7 @@ and prints the command to run later.
 | `profile` | light, standard. Asked for private repositories only; the light profile suits GitHub Free (see [The light profile](#the-light-profile)) | light for a user account, standard for an organization |
 | `stages` | fast jobs first, slow jobs only when the fast stage passes (see [Stages](#stages)) | no |
 | `docs_site` | a MkDocs site on GitHub Pages | no |
+| `containerfile` | a hadolint baseline: `.hadolint.yaml` and the hook. It renders no Containerfile | no |
 | `require_rc` | release candidates gate every release; the heavy tier runs in the candidate's run, not on the release PR | no (public repositories only) |
 | `beads` | embedded (local Dolt), central (the fleet Dolt server) | embedded |
 | `speckit` | run `specify init` | no |
@@ -254,6 +255,8 @@ days.
 - `mise.toml` installs `sccache` and `cargo-nextest` with Rust, and sets
   `RUSTC_WRAPPER=sccache`.
 - `.cargo/config.toml` sets `net.retry` and no target directory.
+- `mise.toml` sets `UV_COMPILE_BYTECODE=1` for a Python project, so
+  pytest starts faster.
 - `just python-install` runs `uv sync --frozen`. `just check-python` runs
   it, then `uv lock --check`, then pyright. `pyproject.toml` sets
   `python-downloads = "manual"`, so uv uses the Python that mise installs.

@@ -1,0 +1,12 @@
+---
+# ast-grep project config (https://ast-grep.github.io/guide/project/project-config.html).
+# `ast-grep scan` loads every rule file under rules/, which starts empty.
+# A rule is one YAML file there, for example rules/no-console-log.yml:
+#   id: no-console-log
+#   language: typescript
+#   severity: error
+#   message: Use the logger, not console.log.
+#   rule:
+#     pattern: console.log($$$ARGS)
+ruleDirs:
+  - rules
