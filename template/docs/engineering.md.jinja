@@ -13,7 +13,7 @@ departure from a standard) updates this file in the same PR.
 | Task runner | just | `justfile` |
 | Git hooks | prek; remote hooks pinned by tag, local hooks for toolchain formatters | `.pre-commit-config.yaml` |
 {%- if ctx.rust %}
-| Rust | stable toolchain through mise, edition 2024; cargo-nextest for tests; sccache as `RUSTC_WRAPPER` | `mise.toml`, `Cargo.toml`, `.cargo/config.toml` |
+| Rust | stable toolchain through mise, edition 2024; cargo-nextest for tests, insta for snapshots; sccache as `RUSTC_WRAPPER` | `mise.toml`, `Cargo.toml`, `.cargo/config.toml`, `.config/nextest.toml` |
 {%- endif %}
 {%- if ctx.python %}
 | Python | uv, hatchling, pytest, pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
@@ -73,6 +73,33 @@ departure from a standard) updates this file in the same PR.
 | `just ci` | `lint`, `check` and `test` |
 {%- if require_rc %}
 | `just dist VERSION` | builds the release assets into `dist/` for a release candidate |
+{%- endif %}
+{%- if ctx.rust %}
+
+### Rust tests
+
+- `just test-rust` runs `cargo nextest run` and `cargo test --doc`, because
+  nextest skips doc tests. `.config/nextest.toml` holds the profiles: `default`
+  for local runs, and `ci` (with `ci.junit`) for CI. It mirrors the
+  ci-workflows nextest preset. No profile retries. CI adds retries in the merge
+  queue only. Fix a flaky test or give it a per-test override. Never set a
+  global retry.
+- Assert on structured output or on a snapshot, not on parsed text. `insta`
+  stores the expected value with the test. Use `insta::assert_snapshot!`, or
+  `assert_json_snapshot!` after you add the `json` feature.
+- After an intended change, run `cargo insta review` to accept or reject each
+  diff, or `cargo insta accept` to take them all. Commit the `.snap` files.
+  A stale snapshot fails the CI run, because CI writes no snapshots.
+- Install the tool once with `cargo install --locked cargo-insta`. `mise.toml`
+  leaves it out, because the aqua package has no linux/arm64 build.
+- A crate with a command-line binary can add `snapbox` and `trycmd`.
+  `Cargo.toml` lists both as comments in `[dev-dependencies]`. Remove the `#`.
+  `snapbox` snapshots output (`.stdout_eq(file![...])`, re-bless with
+  `SNAPSHOTS=overwrite`). `trycmd` keeps many flag combinations as `.toml` or
+  `.md` case files.
+- `[profile.dev]` keeps line tables only, and `[profile.dev.package."*"]` keeps
+  no debug info for dependencies. Set `CARGO_PROFILE_DEV_DEBUG=true` to debug
+  locals.
 {%- endif %}
 
 ## CI

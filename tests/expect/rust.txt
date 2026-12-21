@@ -42,6 +42,8 @@ ci+command: just test-rust
 ci-sccache-action
 ci-CARGO_PROFILE
 has:Cargo.toml:debug = "line-tables-only"
+has:Cargo.toml:[profile.dev.package."*"]
+has:.config/nextest.toml:[profile.ci.junit]
 # Pool routing: every routed job and its selector, nothing more.
 route:lint:select-lint
 route:test-rust:select-test-rust

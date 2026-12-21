@@ -14,4 +14,10 @@ mod tests {
     fn greets_by_name() {
         assert_eq!(greeting("world"), "Hello, world!");
     }
+
+    // An inline snapshot. After an intended change, run `cargo insta review`.
+    #[test]
+    fn greeting_snapshot() {
+        insta::assert_snapshot!(greeting("world"), @"Hello, world!");
+    }
 }

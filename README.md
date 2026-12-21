@@ -235,14 +235,20 @@ also installs the package managers of the other languages that have a
 lockfile, because `setup-ci` installs the project of every lockfile at the
 root. The Rust, Go, shell and Terraform jobs install no project.
 
-The Rust tests run with `cargo nextest` and `cargo test --doc`. No file sets a
-cargo target directory: each repository builds into its own `target/`.
+The Rust tests run with `cargo nextest` and `cargo test --doc`. A rendered
+`.config/nextest.toml` holds the `default`, `ci` and `ci.junit` profiles, each
+with a `slow-timeout` and no retries. CI adds retries in the merge queue only.
+The `ci` profile mirrors the ci-workflows nextest preset. Tests use `insta`
+for snapshots (`cargo insta review` blesses a change, see Local development).
+No file sets a cargo target directory: each repository builds into its own
+`target/`.
 
 A rendered Rust `Cargo.toml` sets `[profile.dev] debug = "line-tables-only"`.
-The `test` profile inherits it, which can shrink test binaries compared with
-full debug info. Backtraces keep file and line. To see locals in a debugger,
-set `CARGO_PROFILE_DEV_DEBUG=true` or override the profile in your own
-`.cargo/config.toml`.
+`[profile.dev.package."*"]` sets `debug = false`, so dependencies carry no
+debug info. The `test` profile inherits both, which can shrink test binaries
+compared with full debug info. Backtraces keep file and line. To see locals in
+a debugger, set `CARGO_PROFILE_DEV_DEBUG=true` or override the profile in your
+own `.cargo/config.toml`.
 
 GitHub keeps 10 GB of cache per repository. Past that limit it evicts the
 entries with the oldest last use. It also deletes any entry unused for 7
@@ -252,7 +258,8 @@ days.
 ### Local development
 
 - `mise.toml` installs `sccache` and `cargo-nextest` with Rust, and sets
-  `RUSTC_WRAPPER=sccache`.
+  `RUSTC_WRAPPER=sccache`. The aqua package of `cargo-insta` has no
+  linux/arm64 build, so install it with `cargo install --locked cargo-insta`.
 - `.cargo/config.toml` sets `net.retry` and no target directory.
 - `just python-install` runs `uv sync --frozen`. `just check-python` runs
   it, then `uv lock --check`, then pyright. `pyproject.toml` sets
