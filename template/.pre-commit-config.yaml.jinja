@@ -8,11 +8,14 @@
 # language toolchain, and tools whose remote hook compiles from source.
 # Tool settings extend the bases in .config/ciwf/ that `copier update` syncs.
 # Both hook types install with `just hooks`: the commit-msg hooks check the message.
-# The ci-workflows baseline (presets/prek in ci-workflows) is the floor of this file:
-# ciwf-presets-drift checks it. release-please writes the changelog and the manifest, so
-# no hook runs on them.
+# This file follows the base fragment of the ci-workflows prek baseline (presets/prek/base.yaml).
+# The language hooks differ on purpose: biome-ci and ruff-format only check, and gofmt is local,
+# because golangci-lint compiles Go. ciwf-presets-drift enforces the baseline only in a
+# repository whose .config/ciwf/MANIFEST.json lists .pre-commit-config.yaml as verified.
+# release-please and the package managers write the changelog, the manifest and the lock files,
+# so no hook runs on them.
 default_install_hook_types: [pre-commit, commit-msg]
-exclude: ^(\.beads|\.specify|\.claude|LICENSES)/|^LICENSE$|(^|/)(CHANGELOG\.md|\.release-please-manifest\.json)$
+exclude: ^(\.beads|\.specify|\.claude|LICENSES)/|^LICENSE$|(^|/)(CHANGELOG\.md|\.release-please-manifest\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|uv\.lock|poetry\.lock|Cargo\.lock|go\.sum)$
 repos:
   - repo: builtin
     hooks:
@@ -68,7 +71,8 @@ repos:
       - id: check-github-issue-forms
       - id: check-renovate
 {%- if ctx.ciwf_hooks %}
-  # The ci-workflows hooks, at the version the callers pin. No other tag publishes all four.
+  # The ci-workflows hooks, at the version the callers pin. The two commit-msg hooks check the
+  # message from v3.0.0 on; ciwf-header and ciwf-presets-drift check nothing without a manifest.
   - repo: https://github.com/sjors-agentic/ci-workflows
     rev: {{ ciwf_version }}
     hooks:

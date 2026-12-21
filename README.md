@@ -17,7 +17,7 @@ A rendered repository has:
 - The lockfiles of the package managers.
 - `mise.toml` with every tool pinned.
 - A `justfile`. Its `just ci` runs the same hooks, checks and tests as CI.
-- prek hooks from remote hook repositories, pinned by tag. `just hooks` installs the pre-commit and commit-msg hooks. They hold the ci-workflows baseline (`presets/prek`), and the `ciwf-presets-drift` hook checks that.
+- prek hooks from remote hook repositories, pinned by tag. `just hooks` installs the pre-commit and commit-msg hooks. The config follows the base fragment of the ci-workflows baseline (`presets/prek`). From ci-workflows v3.0.0 on it adds the ciwf hooks, and the commit-msg ones check the message. `ciwf-presets-drift` enforces the baseline only when `.config/ciwf/MANIFEST.json` lists the config as verified.
 - Thin GitHub Actions callers of
   [sjors-agentic/ci-workflows](https://github.com/sjors-agentic/ci-workflows):
   - `ci.yml`
