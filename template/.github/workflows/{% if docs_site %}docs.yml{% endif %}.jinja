@@ -29,9 +29,9 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: just uv
+          install_args: task uv
           cache_save: {{ ctx.ex(ctx.save_expr) }}
-      # uv downloads for uvx mkdocs, keyed on the justfile (it pins
+      # uv downloads for uvx mkdocs, keyed on the Taskfile (its ci-workflows tag pins
       # mkdocs-material). Only a run on main saves.
       - id: uv-dir
         run: |
@@ -43,10 +43,10 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: {% raw %}${{ steps.uv-dir.outputs.path }}{% endraw %}
-          key: {% raw %}${{ steps.uv-dir.outputs.prefix }}-${{ hashFiles('justfile') }}{% endraw %}
+          key: {% raw %}${{ steps.uv-dir.outputs.prefix }}-${{ hashFiles('Taskfile.yml') }}{% endraw %}
           restore-keys: |
             {% raw %}${{ steps.uv-dir.outputs.prefix }}-{% endraw %}
-      - run: just docs-build
+      - run: task docs-build
       - if: {{ ctx.ex("github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true'") }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

@@ -2,16 +2,14 @@
 # .github/workflows/ci.yml has/lacks text. "file+path"/"file-path": the path
 # exists/does not exist in the rendered repository. "has:path:text": the file
 # at path contains text. "desc:text": every package manifest parses and its
-# description equals text. "route:job:selector": job takes its runner from
-# selector; the route lines list every routed job.
+# description equals text. "route:job": job passes the repository variable CI_RUNNER
+# as runs-on; the route lines list every routed job (none in a public repository).
 +/immutable-releases
 +gh api --method POST repos/srobroek/demo-ts/rulesets
 +"strict_required_status_checks_policy": true
 -merge_queue
 -license/cla
 +would copy secret RELEASE_APP_PRIVATE_KEY
--RUNNER_SELECT_APP_KEY
-ci-select-runner
 ci-merge_group:
 ci+runs-on: ubuntu-latest
 file+pnpm-lock.yaml
@@ -24,7 +22,7 @@ ci+runner: vitest
 ci-self-hosted
 ci-UV_LINK_MODE
 # Test tiers: the plan and heavy jobs, the heavy workflow and the release files.
-ci+types: [opened, synchronize, reopened, ready_for_review, labeled]
+ci+types: [opened, synchronize, reopened, ready_for_review]
 ci+uses: ./.github/workflows/heavy.yml
 ci+heavy-events: '["workflow_dispatch"]'
 ci+release-pr-heavy: true
@@ -36,6 +34,18 @@ file+.github/workflows/heavy.yml
 file+.github/workflows/rc-gate.yml
 file+.github/release-families.yml
 has:.github/workflows/nightly.yml:uses: ./.github/workflows/heavy.yml
-has:justfile:test-heavy:
+has:Taskfile.yml:test-heavy:
 +Release gate: release/rc-gate (not required yet)
 has:.github/workflows/nightly.yml:"class":"hosted"
+# Task, the pr-title workflow, and the trigger and concurrency shape.
+file+Taskfile.yml
+file+.taskrc.yml
+file-justfile
+has:Taskfile.yml:?ref=v3.0.0
+has:.gitignore:.task/
+ci+format('ci-pr-{0}', github.event.pull_request.number)
+ci+heavy-label: ""
+has:.github/workflows/pr-title.yml:merge_group:
+has:.github/workflows/pr-title.yml:format('title-pr-{0}', github.event.pull_request.number)
++"context": "pr-title / check"
+ci-CI_RUNNER

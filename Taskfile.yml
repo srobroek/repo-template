@@ -1,0 +1,44 @@
+# Tasks for developing the template. A rendered repository has its own Taskfile
+# (template/Taskfile.yml.jinja). CI calls these tasks, so a green `task test SET=rust` on a laptop
+# means a green CI job. Task 3.55 or later (mise.toml pins it).
+version: '3.55'
+
+vars:
+  SETS: rust python ts go shell terraform everything
+
+tasks:
+  default:
+    desc: List the tasks.
+    silent: true
+    cmds:
+      - task --list
+
+  lint:
+    desc: The template repository's own hooks.
+    cmds:
+      - prek run --all-files --show-diff-on-failure
+
+  test:
+    desc: "Render one answer set (tests/answers/<set>.yml) and run its `task ci`: task test SET=rust. DEST (optional, must not exist) keeps the rendered repository at that path."
+    requires:
+      vars: [SET]
+    cmds:
+      - bash tests/generate.sh "{{.SET}}" "{{.DEST}}"
+
+  test-update:
+    desc: "`copier update` keeps repository settings and refreshes the shared bases."
+    cmds:
+      - bash tests/update.sh
+
+  test-validators:
+    desc: The questions refuse unsafe answers; names stay valid per language.
+    cmds:
+      - bash tests/validators.sh
+
+  test-all:
+    desc: Every answer set, one after another, then the other tests.
+    cmds:
+      - for: {var: SETS}
+        cmd: bash tests/generate.sh "{{.ITEM}}"
+      - task: test-update
+      - task: test-validators

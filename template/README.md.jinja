@@ -5,14 +5,14 @@
 
 ## Development
 
-The tools are pinned in `mise.toml`, and the recipes in the `justfile` are
+The tools are pinned in `mise.toml`, and the tasks in the `Taskfile.yml` are
 the same ones CI runs.
 
 ```sh
-just setup   # install the tools and the git hooks
-just hooks   # install the git hooks only: pre-commit and commit-msg
-just ci      # hooks, project-wide checks and tests
-just         # list every recipe
+task setup   # install the tools and the git hooks
+task hooks   # install the git hooks only: pre-commit and commit-msg
+task ci      # hooks, project-wide checks and tests
+task         # list every task
 ```
 
 `docs/engineering.md` describes the stack, the layout and the standards.
@@ -27,14 +27,14 @@ CI runs the tests in three tiers
 - {% if ctx.merge_queue %}The merge queue runs the build and the tests again on the merge commit.{% else %}This repository has no merge queue, so the pull request run also covers the queue tier.{% endif %}
 - The heavy tier holds suites that a pull request cannot afford, such as real
   external environments, other operating systems and long fuzz runs. Put their
-  commands in `just test-heavy`. `just test` and `just ci` skip it.
+  commands in `task test-heavy`. `task test` and `task ci` skip it.
 
-The heavy tier runs {{ 'on a manual run' if ctx.light else 'on a pull request with the `ci:heavy` label, on a night with\nnew commits and on a manual run' }}.
+The heavy tier runs {{ 'on a manual run' if ctx.light else 'on a night with new commits and on a manual run' }}.
 {%- if require_rc %} It also runs in the run of a release candidate.{% else %} It also runs on a release PR.{% endif %}
 
 {% if require_rc %}Every release needs a release candidate. Run the `release-please` workflow with
 `rc` ticked. It tags the open release PR as `vX.Y.Z-rc.N`. The `release.yml` run
-of that tag builds the assets with `just dist`, runs the heavy tier and stages
+of that tag builds the assets with `task dist`, runs the heavy tier and stages
 a prerelease. Then `rc-gate` certifies the candidate, and the release PR can
 merge.{% else %}A release PR runs the heavy tier, and the `release/rc-gate` status waits for
 it.{% endif %} To change this, answer `require_rc` again with

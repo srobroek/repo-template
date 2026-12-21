@@ -215,12 +215,12 @@ speckit_integration:
 ciwf_sha:
   type: str
   when: false
-  default: 51c40a2dbe3460dab1a023b5551ab0dbb2f9285b
+  default: 0308ae804508bd405d77868001da64adb1812953
 
 ciwf_version:
   type: str
   when: false
-  default: v1.9.1
+  default: v3.0.0
 
 _tasks:
   # A list runs without a shell, so no answer is parsed as shell syntax.
@@ -238,9 +238,9 @@ _tasks:
 
 _message_after_copy: |
   Next steps in {{ _copier_conf.dst_path }}:
-    just setup     # tools and git hooks
+    task setup     # tools and git hooks
     git add -A     # the hooks check tracked files
-    just ci        # hooks, checks and tests
+    task ci        # hooks, checks and tests
     git commit -m "chore: start from srobroek/repo-template"
     gh repo create {{ github_owner }}/{{ project_name }} \
       --{{ visibility }} --source . --push

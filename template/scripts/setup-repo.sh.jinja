@@ -29,6 +29,7 @@ DOCS_SITE={{ 'true' if docs_site else 'false' }}
 {% raw %}
 # The required status check of ci.yml (caller job / called job).
 GATE_CONTEXT="ci-gate / verdict"
+TITLE_CONTEXT="pr-title / check"
 # cla-assistant.io sets this status on every pull request.
 CLA_CONTEXT="license/cla"
 # rc-gate.yml posts this status on release PRs. The ruleset does not require it
@@ -168,7 +169,7 @@ actions_settings() {
 
 ruleset_body() {
   local checks strict queue=""
-  checks="{ \"context\": \"$GATE_CONTEXT\" }"
+  checks="{ \"context\": \"$GATE_CONTEXT\" }, { \"context\": \"$TITLE_CONTEXT\" }"
   # cla-assistant.io also reports on merge-group commits of public
   # repositories, so the queue can require the CLA status too.
   if [ "$COPYLEFT" = true ]; then checks="$checks, { \"context\": \"$CLA_CONTEXT\" }"; fi
@@ -210,11 +211,11 @@ EOF
 ruleset() {
   if [ "$RULESETS" != true ]; then
     say "Ruleset: skipped"
-    note "private repositories on GitHub Free have no rulesets, so $GATE_CONTEXT is a signal only"
+    note "private repositories on GitHub Free have no rulesets, so $GATE_CONTEXT and $TITLE_CONTEXT are signals only"
     return 0
   fi
   local id=""
-  say "Ruleset 'main': require $GATE_CONTEXT$([ "$COPYLEFT" = true ] && printf ' and %s' "$CLA_CONTEXT")$([ "$MERGE_QUEUE" = true ] && printf ', merge queue')"
+  say "Ruleset 'main': require $GATE_CONTEXT and $TITLE_CONTEXT$([ "$COPYLEFT" = true ] && printf ' and %s' "$CLA_CONTEXT")$([ "$MERGE_QUEUE" = true ] && printf ', merge queue')"
   if [ "$DRY_RUN" != true ]; then
     # Only this repository's own rulesets: an organization ruleset named
     # "main" is not ours to update.
@@ -300,9 +301,6 @@ repo_level_secrets() {
   copy_from_fnox variable RELEASE_APP_CLIENT_ID
   copy_from_fnox variable RELEASE_APP_BOT_LOGIN
   copy_from_fnox secret RELEASE_APP_PRIVATE_KEY
-  if [ "$OWNER_TYPE" = organization ]; then
-    copy_from_fnox secret RUNNER_SELECT_APP_KEY
-  fi
 }
 
 renovate() {

@@ -3,6 +3,6 @@
 # at the version in tests/lib.sh.
 
 [tools]
-just = "1.59.0"
+task = "3.55.0"
 prek = "0.6.1"
 uv = "0.13.17"

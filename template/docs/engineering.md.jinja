@@ -10,7 +10,7 @@ departure from a standard) updates this file in the same PR.
 | Area | Choice | Pinned in |
 | --- | --- | --- |
 | Tools | mise | `mise.toml` |
-| Task runner | just | `justfile` |
+| Task runner | Task, with the shared tasks of ci-workflows | `Taskfile.yml`, `.taskrc.yml` |
 | Config schemas | check-jsonschema (prek hook) for the workflow, issue-form and Renovate files. The ci-workflows `validate-config` part (Sourcemeta jsonschema) runs in CI only once the lint caller enables the `config` part | `.pre-commit-config.yaml` |
 | Code rules | ast-grep (`ast-grep scan`); add a rule file to `rules/` | `sgconfig.yml`, `rules/`, `mise.toml` |
 | Git hooks | prek; remote hooks pinned by tag, local hooks for toolchain formatters | `.pre-commit-config.yaml` |
@@ -36,10 +36,10 @@ departure from a standard) updates this file in the same PR.
 | Infrastructure | {{ 'OpenTofu' if ctx.tf == 'tofu' else 'Terraform' }} | `mise.toml`, `infra/versions.tf` |
 {%- endif %}
 {%- if docs_site %}
-| Docs site | mkdocs-material through uvx, on GitHub Pages | `justfile` |
+| Docs site | mkdocs-material through uvx, on GitHub Pages | `Taskfile.yml` |
 {%- endif %}
 | CI | thin callers of sjors-agentic/ci-workflows | `.github/workflows/` |
-| Test tiers | pull request, merge queue and heavy; the heavy suites are `just test-heavy` | `justfile`, `.github/workflows/heavy.yml` |
+| Test tiers | pull request, merge queue and heavy; the heavy suites are `task test-heavy` | `Taskfile.yml`, `.github/workflows/heavy.yml` |
 | Releases | release-please through the org release App{{ '; a release candidate gates each release' if require_rc else '' }} | `release-please-config.json`, `.github/release-families.yml` |
 | Dependencies | Renovate, shared preset | `renovate.json` |
 | Licence data | REUSE | `REUSE.toml`, `LICENSES/` |
@@ -70,15 +70,15 @@ departure from a standard) updates this file in the same PR.
 
 | Command | What it does |
 | --- | --- |
-| `just setup` | installs the pinned tools and the git hooks |
-| `just hooks` | installs the git hooks only: pre-commit and commit-msg |
-| `just lint` | every prek hook on every file |
-| `just check` | project-wide checks (compilers, type checkers); CI's shared lint runs it |
-| `just test` | every test suite |
-| `just test-heavy` | the heavy test tier, T3 (suites that a pull request cannot afford); `test` and `ci` skip it |
-| `just ci` | `lint`, `check` and `test` |
+| `task setup` | installs the pinned tools and the git hooks |
+| `task hooks` | installs the git hooks only: pre-commit and commit-msg |
+| `task lint` | every prek hook on every file |
+| `task check` | project-wide checks (compilers, type checkers); CI's shared lint runs it |
+| `task test` | every test suite |
+| `task test-heavy` | the heavy test tier, T3 (suites that a pull request cannot afford); `test` and `ci` skip it |
+| `task ci` | `lint`, `check` and `test` |
 {%- if require_rc %}
-| `just dist VERSION` | builds the release assets into `dist/` for a release candidate |
+| `task dist VERSION=x.y.z` | builds the release assets into `dist/` for a release candidate |
 {%- endif %}
 
 ## CI
@@ -86,10 +86,10 @@ departure from a standard) updates this file in the same PR.
 - `ci.yml`: the shared lint, security, supply-chain and secrets workflows,
   this repository's test jobs, the `plan` and `heavy` jobs of the heavy tier,
   and `ci-gate`. The shared checks run on every
-  ready pull request{{ ', in the merge queue' if ctx.merge_queue else '' }}{{ '' if ctx.light else ' and nightly' }}. `ci-gate / verdict` is the only required check.
+  ready pull request{{ ', in the merge queue' if ctx.merge_queue else '' }}{{ '' if ctx.light else ' and nightly' }}. `ci-gate / verdict` is a required check, and so is `pr-title / check` (`pr-title.yml`: a retitle re-checks only the title).
 {%- if ctx.light %}
   This repository uses the light profile (private, GitHub Free): `ci.yml` has no
-  schedule, no merge queue and no `labeled` trigger, and the audits run weekly
+  schedule and no merge queue, and the audits run weekly
   ([the light profile](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile)).
 {%- endif %}
 {%- if stages %}
@@ -104,7 +104,7 @@ departure from a standard) updates this file in the same PR.
 {%- endif %}
 {%- if ctx.test_languages or docs_site %}
 - On a pull request, the `changes` job plans the jobs below. A change to
-  `mise.toml`, `mise.lock`, the `justfile` or `ci.yml` selects all of them,
+  `mise.toml`, `mise.lock`, the `Taskfile.yml` or `ci.yml` selects all of them,
   and `ci-gate` accepts the skips. Other runs test everything.
 {%- if ctx.test_languages %}
   - A test job runs when it owns a changed file, or when a changed file is
@@ -117,13 +117,14 @@ departure from a standard) updates this file in the same PR.
 - Caches: {% if ctx.light %}no `ci.yml` run saves the test caches (no schedule, no queue), and the weekly `nightly.yml` saves the audit caches. Pull requests{% else %}{{ 'the nightly run and the merge queue save' if ctx.merge_queue else 'the nightly run saves' }} them; pull requests{% endif %}
   only restore. A pool runner uses the host's caches instead of the GitHub
   cache. The `ci.yml` header lists the caches and the 10 GB limit.
-{%- if ctx.is_org %}
-- Pool routing: `select-runner` picks the org's self-hosted pool for lint,
-  supply-chain and the compiled-language tests when it sees an idle runner
-  (best effort), and otherwise a hosted fallback. Each heavy job has a
-  selector of its own. Set the repository variable `POOL_FORCE` to `true` to
-  skip the selectors and send those jobs to the pool; untrusted runs stay
-  hosted.
+{%- if ctx.routed %}
+- Runners: a private repository's lint, supply-chain, heavy tier and
+  compiled-language tests run where its repository variable `CI_RUNNER` (a
+  JSON label list) says, and on `ubuntu-latest` while it is unset. Security,
+  secrets, the shell and Terraform tests and the docs build stay hosted. Set
+  `CI_RUNNER` on the repository, never on an organization that also holds
+  public repositories
+  ([runners](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/plan.md#runners)).
 {%- endif %}
 - `nightly.yml`: the full supply-chain audit, the security scan and the
   history secret scan{{ ', plus CodeQL and the SARIF upload' if ctx.public else '' }}{{ ', every Monday' if ctx.light else '' }}.{{ '' if ctx.light else ' Its `since`, `plan` and `heavy` jobs run the heavy\n  tier on a night with new commits; the audits never wait for them.' }}
@@ -155,20 +156,16 @@ CI splits the tests into three tiers
   tests. The `changes` job skips the test jobs that a change cannot affect.
 - **Queue (T2):** {% if ctx.merge_queue %}the merge queue runs `ci.yml` again on the merge commit, without the
   heavy tier. Lint stays in that run on purpose. The shared lint workflow
-  runs `just check`, which holds the type checkers and compilers, and they must
+  runs `task check`, which holds the type checkers and compilers, and they must
   pass on the merge commit.{% else %}this repository has no merge queue, so the pull request run covers it.{% endif %}
 - **Heavy (T3):** the suites that need real external environments, other
   operating systems, long fuzz runs or slow end-to-end tests. Put their
-  commands in `just test-heavy`. `.github/workflows/heavy.yml` runs that recipe
+  commands in `task test-heavy`. `.github/workflows/heavy.yml` runs that task
   and ends in the gate job `heavy-gate`. Every caller names its job `heavy`, so
   the gate shows up as `heavy / heavy-gate`.
 
 The heavy tier runs in these cases:
 
-{% if not ctx.light -%}
-- a pull request with the `ci:heavy` label, once it is ready for review
-  (`ci.yml` listens for `labeled`);
-{% endif -%}
 - a manual run of `ci.yml`;
 {%- if not ctx.light %}
 - a night with a commit since the last successful nightly (`nightly.yml`). The
@@ -182,8 +179,7 @@ The heavy tier runs in these cases:
 {%- endif %}
 
 `heavy-gate` fails unless every heavy job succeeded, so a skipped suite fails
-it. `ci-gate` accepts a skipped `heavy` job when the plan left it out. The `heavy` job takes its runner from the plan job, so `POOL_FORCE`
-does not apply to it.
+it. `ci-gate` accepts a skipped `heavy` job when the plan left it out. No label starts the heavy tier: a label event would restart CI.
 
 Record a departure from these tiers in the list under "Standards and
 departures".
@@ -195,7 +191,7 @@ departures".
 - `require_rc` is on. `release.yml` runs on the tag of a release candidate,
   `vX.Y.Z-rc.N`, and never on a stable tag. Run the `release-please` workflow
   with `rc` ticked to cut one from the open release PR.
-- The candidate's run builds the assets with `just dist`, runs the heavy tier
+- The candidate's run builds the assets with `task dist`, runs the heavy tier
   and stages the prerelease. It publishes when the heavy tier and the
   staged-release gate pass. `.github/release-assets/{{ project_name }}.txt`
   lists the assets.

@@ -1,0 +1,187 @@
+# Lanes for the shared plan job (sjors-agentic/ci-workflows, docs/plan.md). A lane name is a job id
+# in ci.yml. Every job runs on ubuntu-latest: srobroek is a personal account with no runner pool.
+#
+# A pull request renders only the answer sets it can affect. A path that is on no list below is an
+# input, so an unknown path runs every lane. The lists below skip only known non-inputs:
+# - the root README, the changelog and the release files, which no render or test reads;
+# - the answer set and the expectations of the other sets;
+# - generate.sh and its helpers for the update lane; update.sh and validators.sh for the render
+#   lanes. tests/lib.sh, copier.yml, includes/, tasks/ and template/ stay inputs of every lane, so
+#   a change to the shared Jinja renders all seven sets.
+# Push, schedule, dispatch and the merge queue bypass the paths and run every lane (force below).
+lanes:
+  # prek on the changed files. No paths: it runs on every event, so a README-only pull request
+  # runs this lane and nothing else.
+  lint: {}
+  update:
+    paths:
+      - "**"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!LICENSE"
+      - "!.gitignore"
+      - "!.markdownlint-cli2.yaml"
+      - "!.pre-commit-config.yaml"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!.github/workflows/release-please.yml"
+      - "!tests/generate.sh"
+      - "!tests/callers.py"
+      - "!tests/heavy_tier.py"
+      - "!tests/plan_paths.py"
+      - "!tests/prek_baseline.py"
+      - "!tests/manifests.py"
+      - "!tests/gh-stub.sh"
+      - "!tests/answers/*.yml"
+      # update.sh renders the shell answer set.
+      - "tests/answers/shell.yml"
+      - "!tests/expect/*.txt"
+  generate-rust:
+    paths:
+      - "**"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!LICENSE"
+      - "!.gitignore"
+      - "!.markdownlint-cli2.yaml"
+      - "!.pre-commit-config.yaml"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!.github/workflows/release-please.yml"
+      - "!tests/update.sh"
+      - "!tests/validators.sh"
+      - "!tests/answers/*.yml"
+      - "tests/answers/rust.yml"
+      - "!tests/expect/*.txt"
+      - "tests/expect/rust.txt"
+
+  generate-python:
+    paths:
+      - "**"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!LICENSE"
+      - "!.gitignore"
+      - "!.markdownlint-cli2.yaml"
+      - "!.pre-commit-config.yaml"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!.github/workflows/release-please.yml"
+      - "!tests/update.sh"
+      - "!tests/validators.sh"
+      - "!tests/answers/*.yml"
+      - "tests/answers/python.yml"
+      - "!tests/expect/*.txt"
+      - "tests/expect/python.txt"
+
+  generate-ts:
+    paths:
+      - "**"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!LICENSE"
+      - "!.gitignore"
+      - "!.markdownlint-cli2.yaml"
+      - "!.pre-commit-config.yaml"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!.github/workflows/release-please.yml"
+      - "!tests/update.sh"
+      - "!tests/validators.sh"
+      - "!tests/answers/*.yml"
+      - "tests/answers/ts.yml"
+      - "!tests/expect/*.txt"
+      - "tests/expect/ts.txt"
+
+  generate-go:
+    paths:
+      - "**"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!LICENSE"
+      - "!.gitignore"
+      - "!.markdownlint-cli2.yaml"
+      - "!.pre-commit-config.yaml"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!.github/workflows/release-please.yml"
+      - "!tests/update.sh"
+      - "!tests/validators.sh"
+      - "!tests/answers/*.yml"
+      - "tests/answers/go.yml"
+      - "!tests/expect/*.txt"
+      - "tests/expect/go.txt"
+
+  generate-shell:
+    paths:
+      - "**"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!LICENSE"
+      - "!.gitignore"
+      - "!.markdownlint-cli2.yaml"
+      - "!.pre-commit-config.yaml"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!.github/workflows/release-please.yml"
+      - "!tests/update.sh"
+      - "!tests/validators.sh"
+      - "!tests/answers/*.yml"
+      - "tests/answers/shell.yml"
+      - "!tests/expect/*.txt"
+      - "tests/expect/shell.txt"
+
+  generate-terraform:
+    paths:
+      - "**"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!LICENSE"
+      - "!.gitignore"
+      - "!.markdownlint-cli2.yaml"
+      - "!.pre-commit-config.yaml"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!.github/workflows/release-please.yml"
+      - "!tests/update.sh"
+      - "!tests/validators.sh"
+      - "!tests/answers/*.yml"
+      - "tests/answers/terraform.yml"
+      - "!tests/expect/*.txt"
+      - "tests/expect/terraform.txt"
+
+  generate-everything:
+    paths:
+      - "**"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!LICENSE"
+      - "!.gitignore"
+      - "!.markdownlint-cli2.yaml"
+      - "!.pre-commit-config.yaml"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!.github/workflows/release-please.yml"
+      - "!tests/update.sh"
+      - "!tests/validators.sh"
+      - "!tests/answers/*.yml"
+      - "tests/answers/everything.yml"
+      - "!tests/expect/*.txt"
+      - "tests/expect/everything.txt"
+
+# force overrides paths, never tiers. Setting it replaces v3's default (push, schedule and
+# workflow_dispatch run every lane), so those three are listed again. A merge group runs every
+# lane too: the queue commit is what lands on main.
+force:
+  push: all
+  schedule: all
+  workflow_dispatch: all
+  merge_group: all
