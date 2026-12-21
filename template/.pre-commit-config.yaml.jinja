@@ -1,13 +1,13 @@
 {% import "includes/ctx.jinja" as ctx with context -%}
 ---
 # prek hooks (https://prek.j178.dev). Only hooks that take a file list live
-# here; project-wide checks (compilers, type checkers) are `just check`.
+# here; project-wide checks (compilers, type checkers) are `task check`.
 # Remote hooks ship prebuilt tools (Python wheels or npm packages), pinned by
 # tag; Renovate's pre-commit manager bumps them. The local hooks run a
 # toolchain or binary that mise.toml pins: formatters that belong to a
 # language toolchain, and tools whose remote hook compiles from source.
 # Tool settings extend the bases in .config/ciwf/ that `copier update` syncs.
-# Both hook types install with `just hooks`: the commit-msg hooks check the message.
+# Both hook types install with `task hooks`: the commit-msg hooks check the message.
 # This file follows the base fragment of the ci-workflows prek baseline (presets/prek/base.yaml).
 # The language hooks differ on purpose: biome-ci and ruff-format only check, and gofmt is local,
 # because golangci-lint compiles Go. ciwf-presets-drift enforces the baseline only in a
@@ -72,11 +72,12 @@ repos:
       - id: check-renovate
 {%- if ctx.ciwf_hooks %}
   # The ci-workflows hooks, at the version the callers pin. The two commit-msg hooks check the
-  # message from v3.0.0 on; ciwf-header and ciwf-presets-drift check nothing without a manifest.
+  # message from v3.0.0 on; ciwf-presets-drift checks nothing without a manifest. ciwf-header is
+  # left out: without .config/ciwf/MANIFEST.json it fails every workflow that starts with the
+  # managed-CI header, and this template writes no manifest yet.
   - repo: https://github.com/sjors-agentic/ci-workflows
     rev: {{ ciwf_version }}
     hooks:
-      - id: ciwf-header
       - id: ciwf-presets-drift
       - id: close-keywords
       - id: no-ai-attribution

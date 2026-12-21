@@ -2,21 +2,16 @@
 # .github/workflows/ci.yml has/lacks text. "file+path"/"file-path": the path
 # exists/does not exist in the rendered repository. "has:path:text": the file
 # at path contains text. "desc:text": every package manifest parses and its
-# description equals text. "route:job:selector": job takes its runner from
-# selector; the route lines list every routed job.
+# description equals text. "route:job": job passes the repository variable CI_RUNNER
+# as runs-on; the route lines list every routed job (none in a public repository).
 +/immutable-releases
 +Ruleset: skipped
 -repos/example-org/demo-python/rulesets
 +would copy variable RELEASE_APP_CLIENT_ID
 +would copy variable RELEASE_APP_BOT_LOGIN
 +would copy secret RELEASE_APP_PRIVATE_KEY
-+would copy secret RUNNER_SELECT_APP_KEY
 -cla-assistant.io
 -fork-pr-contributor-approval
-ci+select-light:
-ci+select-lint:
-ci+min-idle: 1 # one call for the light jobs: supply-chain, test-python
-ci+min-idle: 1 # one call per heavy job: lint
 has:release-please-config.json:"path": "src/demo_lib/__init__.py"
 ci-merge_group:
 file+uv.lock
@@ -30,12 +25,9 @@ holder:Sjors Robroek
 file-.cargo/config.toml
 ci+runner: pytest
 ci-actions/cache/restore
-# Pool routing: every routed job and its selector, nothing more.
-route:lint:select-lint
-route:supply-chain:select-light
-route:test-python:select-light
+# Runner routing: every routed job, nothing more.
 # Test tiers: the plan and heavy jobs, the heavy workflow and the release files.
-ci+types: [opened, synchronize, reopened, ready_for_review, labeled]
+ci+types: [opened, synchronize, reopened, ready_for_review]
 ci+uses: ./.github/workflows/heavy.yml
 ci+heavy-events: '["workflow_dispatch"]'
 ci+release-pr-heavy: true
@@ -47,9 +39,24 @@ file+.github/workflows/heavy.yml
 file+.github/workflows/rc-gate.yml
 file+.github/release-families.yml
 has:.github/workflows/nightly.yml:uses: ./.github/workflows/heavy.yml
-has:justfile:test-heavy:
+has:Taskfile.yml:test-heavy:
 -Release gate: release/rc-gate
 has:.github/workflows/nightly.yml:"class":"heavy"
 # No containerfile answer: no hadolint baseline. uv compiles bytecode.
 file-.hadolint.yaml
 has:mise.toml:UV_COMPILE_BYTECODE = "1"
+# Task, the pr-title workflow, and the trigger and concurrency shape.
+file+Taskfile.yml
+file+.taskrc.yml
+file-justfile
+has:Taskfile.yml:?ref=v3.0.0
+has:.gitignore:.task/
+ci+format('ci-pr-{0}', github.event.pull_request.number)
+ci+heavy-label: ""
+has:.github/workflows/pr-title.yml:merge_group:
+has:.github/workflows/pr-title.yml:format('title-pr-{0}', github.event.pull_request.number)
+route:lint
+route:supply-chain
+route:test-python
+route:heavy
+ci+      runs-on: ${{ vars.CI_RUNNER || '"ubuntu-latest"' }}

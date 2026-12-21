@@ -3,7 +3,7 @@
 
 usage: prek_baseline.py CONFIG [CIWF_VERSION]
 
-The ciwf hooks render only when the callers pin ci-workflows 3.0.0 or later. A caller of an earlier tag must
+The ciwf hooks (not ciwf-header) render only when the callers pin ci-workflows 3.0.0 or later. A caller of an earlier tag must
 render none of them. The exclude is compiled and matched against root and nested generated files, the lock
 files and near misses.
 """
@@ -16,7 +16,8 @@ import yaml
 GENERATED = ["CHANGELOG.md", "pkg/CHANGELOG.md", ".release-please-manifest.json", "pkg/.release-please-manifest.json", "package-lock.json", "web/pnpm-lock.yaml", "Cargo.lock", "go.sum", "uv.lock"]
 KEPT = ["README.md", "MYCHANGELOG.md", "CHANGELOG.md.bak", "package.json", "Cargo.toml"]
 CIWF = "https://github.com/sjors-agentic/ci-workflows"
-CIWF_HOOKS = {"ciwf-header", "ciwf-presets-drift", "close-keywords", "no-ai-attribution"}
+# ciwf-header is not rendered: it needs a manifest that lists the managed workflows (see the template).
+CIWF_HOOKS = {"ciwf-presets-drift", "close-keywords", "no-ai-attribution"}
 
 
 def main(argv: list[str]) -> int:
