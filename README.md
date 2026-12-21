@@ -257,6 +257,16 @@ days.
 - `just python-install` runs `uv sync --frozen`. `just check-python` runs
   it, then `uv lock --check`, then pyright. `pyproject.toml` sets
   `python-downloads = "manual"`, so uv uses the Python that mise installs.
+- A Python project gets these pytest defaults, pinned in `pyproject.toml`:
+  - pytest-xdist, opt-in with `-n auto --dist loadgroup`.
+  - pytest-randomly.
+  - pytest-timeout (60 s, thread method).
+  - pytest-socket, which blocks the network and allows unix sockets
+    (`@pytest.mark.enable_socket` opts out).
+  - time-machine, inline-snapshot and syrupy.
+  - the `quarantine` marker, with `--strict-markers` on.
+
+  The rendered justfile exports `UV_COMPILE_BYTECODE=1` for `uv sync`.
 - `just ts-install` runs `pnpm install --frozen-lockfile --prefer-offline`.
   `tsconfig.json` writes incremental build info to `node_modules/.cache/tsc/`.
 

@@ -73,6 +73,9 @@ test-rust:
 
 # ---- Python ----
 
+# uv compiles bytecode at install, so the first import in a fresh venv is not slow.
+export UV_COMPILE_BYTECODE := "1"
+
 # --frozen installs exactly uv.lock; check-python fails when it is stale.
 python-install:
     uv sync --frozen

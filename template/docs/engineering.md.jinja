@@ -16,7 +16,7 @@ departure from a standard) updates this file in the same PR.
 | Rust | stable toolchain through mise, edition 2024; cargo-nextest for tests; sccache as `RUSTC_WRAPPER` | `mise.toml`, `Cargo.toml`, `.cargo/config.toml` |
 {%- endif %}
 {%- if ctx.python %}
-| Python | uv, hatchling, pytest, pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
+| Python | uv, hatchling, pytest (with xdist, randomly, timeout, socket, time-machine, inline-snapshot and syrupy), pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
 {%- endif %}
 {%- if ctx.ts %}
 | TypeScript | {{ ts_package_manager }}, {{ 'vitest' if ctx.pnpm else 'bun test' }}, Biome (prek hook) | `mise.toml`, `package.json`, `.pre-commit-config.yaml` |
@@ -181,6 +181,38 @@ does not apply to it.
 
 Record a departure from these tiers in the list under "Standards and
 departures".
+{%- if ctx.python %}
+
+## Python tests
+
+`pyproject.toml` sets the pytest defaults, and the dev group installs the
+plugins.
+
+- **Order and speed:** `pytest-randomly` shuffles the tests and prints its seed.
+  Reproduce a failure with `--randomly-seed=<seed>`, or turn the
+  shuffle off with `-p no:randomly`. `just test-python` runs serially. To run in
+  parallel, use `uv run --frozen pytest -n auto --dist loadgroup` (pytest-xdist).
+  Put tests that share one resource in a group with
+  `@pytest.mark.xdist_group("name")`. With `loadgroup`, a group runs on one worker.
+- **Hang guard:** `timeout = 60` (pytest-timeout, `thread` method) ends a hung
+  test with a stack dump. The thread method stops the whole run, which is the
+  safe choice for a test that is stuck in a C call. Raise the limit for one test
+  with `@pytest.mark.timeout(300)`.
+- **No network:** `--disable-socket --allow-unix-socket` blocks network sockets
+  in every test (pytest-socket). Unix sockets stay open because asyncio needs
+  them. An integration test opts out with `@pytest.mark.enable_socket`.
+- **Clock:** use `time-machine`, not freezegun and not `sleep`:
+  `@time_machine.travel(..., tick=False)`.
+- **Snapshots:** `inline-snapshot` keeps small expected values in the test
+  (`pytest --inline-snapshot=create,fix`). `syrupy` keeps large outputs in
+  `tests/__snapshots__/` (`pytest --snapshot-update`). Commit both, and review
+  the diff. `tests/test_snapshots.py` shows each pattern.
+- **Flaky tests:** mark a known flaky test `@pytest.mark.quarantine`. The
+  template registers the marker, and `--strict-markers` rejects a misspelled one.
+- **Bytecode:** the justfile exports `UV_COMPILE_BYTECODE=1`, so `uv sync` compiles
+  bytecode and the first import in a fresh venv starts faster. Export it in your
+  own shell for a direct `uv sync`.
+{%- endif %}
 
 ## Releases
 
