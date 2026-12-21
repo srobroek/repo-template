@@ -236,6 +236,26 @@ mise exec -- just --summary
 log "just ci"
 mise exec -- just ci
 
+if [ -f .hadolint.yaml ]; then
+  log "hadolint hook: a clean Containerfile passes, USER root (DL3002) fails"
+  # Fixtures live only in this test render, never in the template.
+  printf 'FROM scratch\nUSER nobody\n' >Containerfile
+  git add Containerfile
+  mise exec -- prek run hadolint --files Containerfile >"$scratch/hadolint-clean.log" 2>&1 || {
+    cat "$scratch/hadolint-clean.log"
+    fail "hadolint rejected a clean Containerfile"
+  }
+  grep -qF 'Passed' "$scratch/hadolint-clean.log" || fail "hadolint did not run on a Containerfile"
+  printf 'FROM scratch\nUSER root\n' >Containerfile
+  if mise exec -- prek run hadolint --files Containerfile >"$scratch/hadolint-root.log" 2>&1; then
+    cat "$scratch/hadolint-root.log"
+    fail "hadolint passed USER root"
+  fi
+  grep -qF 'DL3002' "$scratch/hadolint-root.log" || fail "hadolint failed USER root without reporting DL3002"
+  git rm -q -f --cached Containerfile
+  rm Containerfile
+fi
+
 log "gitleaks-staged blocks a staged secret"
 # A GitHub token shape with random characters, built at run time so that this
 # file holds no secret-like string.

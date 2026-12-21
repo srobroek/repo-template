@@ -49,8 +49,9 @@ repos:
     rev: v6.3.0
     hooks:
       - id: reuse-lint-file
-  # Schema checks for the files this repository renders. CI validates its
-  # config files with Sourcemeta jsonschema (ci-workflows validate-config).
+  # Schema checks for the files this repository renders. The ci-workflows
+  # validate-config part (Sourcemeta jsonschema) is separate: the lint caller
+  # runs it only when its `parts` input includes `config`.
   - repo: https://github.com/python-jsonschema/check-jsonschema
     rev: 0.40.0
     hooks:
