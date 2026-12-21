@@ -12,8 +12,10 @@ Instructions for coding agents working in this repository.
   you write. A finding or a test that needs an attacker it puts out of scope is
   out of scope, not a blocker. If the file is missing, use the threat-model ADR,
   then [SECURITY.md](SECURITY.md); if neither has a model, use the template's
-  baseline (honest mistakes, crashes, bugs and ordinary concurrency in scope;
-  deliberate local attackers out of scope) and say so in your output.
+  baseline (in scope: honest mistakes, crashes and partial writes, bugs,
+  ordinary concurrency, untrusted input at documented boundaries; out of scope:
+  a deliberate attacker with local write access, a malicious maintainer) and
+  say so in your output.
 - Run `just setup` once, then `just ci` before you push. CI runs the same
   recipes.
 
