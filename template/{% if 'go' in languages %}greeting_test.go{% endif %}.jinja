@@ -1,10 +1,25 @@
 {% import "includes/ctx.jinja" as ctx with context -%}
 package {{ ctx.go_package }}
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestGreetingGreetsByName(t *testing.T) {
 	if got, want := Greeting("world"), "Hello, world!"; got != want {
 		t.Fatalf("Greeting(%q) = %q, want %q", "world", got, want)
 	}
+}
+
+// FuzzGreeting runs its seeds under `go test`. `go test -fuzz=FuzzGreeting` explores more inputs.
+func FuzzGreeting(f *testing.F) {
+	f.Add("world")
+	f.Add("")
+	f.Fuzz(func(t *testing.T, name string) {
+		got := Greeting(name)
+		if !strings.HasPrefix(got, "Hello, ") || !strings.HasSuffix(got, name+"!") {
+			t.Fatalf("Greeting(%q) = %q", name, got)
+		}
+	})
 }

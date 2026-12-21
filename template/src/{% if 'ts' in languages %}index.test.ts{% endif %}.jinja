@@ -1,8 +1,29 @@
-import { describe, expect, it } from "{{ 'vitest' if ts_package_manager == 'pnpm' else 'bun:test' }}";
+{%- if ts_package_manager == 'pnpm' -%}
+import { fc, test } from "@fast-check/vitest";
+import { describe, expect, it } from "vitest";
+{%- else -%}
+import { describe, expect, it } from "bun:test";
+import * as fc from "fast-check";
+{%- endif %}
 import { greeting } from "./index.js";
 
 describe("greeting", () => {
   it("greets by name", () => {
     expect(greeting("world")).toBe("Hello, world!");
   });
+{%- if ts_package_manager == 'pnpm' %}
+
+  test.prop([fc.string()])("wraps any name", (name) => {
+    expect(greeting(name)).toBe(`Hello, ${name}!`);
+  });
+{%- else %}
+
+  it("wraps any name", () => {
+    fc.assert(
+      fc.property(fc.string(), (name) => {
+        expect(greeting(name)).toBe(`Hello, ${name}!`);
+      }),
+    );
+  });
+{%- endif %}
 });

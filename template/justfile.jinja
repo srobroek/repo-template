@@ -119,8 +119,9 @@ check-go:
     go vet ./...
     golangci-lint run
 
+# -shuffle=on runs tests in random order, so order dependence shows up.
 test-go:
-    go test ./...
+    go test -shuffle=on ./...
 {%- endif %}
 {%- if ctx.shell %}
 

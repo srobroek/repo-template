@@ -19,10 +19,10 @@ departure from a standard) updates this file in the same PR.
 | Python | uv, hatchling, pytest, pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
 {%- endif %}
 {%- if ctx.ts %}
-| TypeScript | {{ ts_package_manager }}, {{ 'vitest' if ctx.pnpm else 'bun test' }}, Biome (prek hook) | `mise.toml`, `package.json`, `.pre-commit-config.yaml` |
+| TypeScript | {{ ts_package_manager }}, {{ 'vitest (junit reporter in vitest.config.ts)' if ctx.pnpm else 'bun test' }}, fast-check, Biome (prek hook) | `mise.toml`, `package.json`, `.pre-commit-config.yaml` |
 {%- endif %}
 {%- if ctx.go %}
-| Go | go, golangci-lint | `mise.toml`, `go.mod` |
+| Go | go (`go test -shuffle=on`), golangci-lint | `mise.toml`, `go.mod`, `justfile` |
 {%- endif %}
 {%- if ctx.shell %}
 | Shell | bash, bats; shellcheck and shfmt (prek hooks) | `mise.toml`, `.pre-commit-config.yaml` |
