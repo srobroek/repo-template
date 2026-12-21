@@ -10,8 +10,9 @@
 # one fixture renders its own set, the shared Jinja and Copier files render all seven, and an
 # unknown path runs everything. Push, schedule, dispatch and the merge queue run everything.
 #
-# Two checks are required: ci-gate / verdict (this workflow) and pr-title / check (pr-title.yml,
-# which ci-gate does not wait for). srobroek is a personal account: no runner pool, hosted only.
+# The required check is ci-gate / verdict. This repository has no pr-title workflow; a rendered
+# repository has one (pr-title / check) and requires both checks. srobroek is a personal account:
+# no runner pool, hosted only.
 # `plan`, `lint` and `ci-gate` call the shared workflows. `render.yml` and `update` stay local:
 # they render this template with copier, which no shared block covers.
 #
@@ -56,6 +57,10 @@ jobs:
       # A personal repository has no merge queue; merge_group is listed above and in force anyway.
       merge-queue: "false"
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+      # Only the root package releases (release-please-config.json). v3's default also lists
+      # **/CHANGELOG.md, which would let a release PR that touches template/CHANGELOG.md, a render
+      # input, run lint alone.
+      release-pr-files: '["CHANGELOG.md",".release-please-manifest.json"]'
 
   # prek on the files that changed since the base (every file on a push). This repository has no
   # Rust, Python, JS or Go project, so no language check runs.
@@ -67,6 +72,20 @@ jobs:
     uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     with:
       parts: '["prek"]'
+      cache: true
+      timeout-minutes: 10
+
+  # prek on every file, when the hooks or their configuration change (.github/ci-lanes.yml). `task
+  # lint` replaces the changed-file prek: Taskfile.yml runs `prek run --all-files`.
+  lint-all:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['lint-all'] }}
+    permissions:
+      contents: read
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+    with:
+      parts: '["lang"]'
+      task: lint
       cache: true
       timeout-minutes: 10
 
@@ -170,7 +189,7 @@ jobs:
   # The required check: fails on a draft and unless every selected job passed.
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, lint, generate-rust, generate-python, generate-ts, generate-go, generate-shell, generate-terraform, generate-everything, update]
+    needs: [plan, lint, lint-all, generate-rust, generate-python, generate-ts, generate-go, generate-shell, generate-terraform, generate-everything, update]
     permissions: {}
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     with:

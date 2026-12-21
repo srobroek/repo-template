@@ -367,14 +367,26 @@ to check that the ciwf hooks are left out there.
 On a pull request, `.github/ci-lanes.yml` (the shared `plan.yml`) selects the
 answer sets to render, one job each (`render.yml`):
 
-- a change to a fixture (`tests/answers/<set>.yml`, `tests/expect/<set>.txt`)
-  renders that set, and `update` also runs for `tests/answers/shell.yml`, which
-  `tests/update.sh` renders;
+- a change to one of the seven known fixtures (`tests/answers/<set>.yml`,
+  `tests/expect/<set>.txt`) renders that set, and `update` also runs for
+  `tests/answers/shell.yml`, which `tests/update.sh` renders. A new answer or
+  expectation file that no lane names is an input, so it runs every lane;
 - a change to the shared Jinja, `copier.yml`, `includes/`, `tasks/`,
   `tests/lib.sh` or the CI files renders all seven sets;
+- `tests/update.sh` and `tests/validators.sh` run only `update`;
+  `tests/generate.sh` and its helpers (`callers.py`, `plan_paths.py` and the
+  other helper scripts) render the seven sets and skip `update`;
 - the root README, the changelog and the release files render none, and only
   `lint` runs;
+- a change to `.pre-commit-config.yaml`, `.markdownlint-cli2.yaml`, `mise.toml`
+  or `Taskfile.yml` also runs `lint-all`, which lints every file (`task lint`),
+  because the changed-file `lint` would not recheck the files that the new
+  rules cover;
 - any other path is an input, so it runs every lane.
+
+A release PR that changes only the root `CHANGELOG.md` and
+`.release-please-manifest.json` runs `lint` alone. One that also changes
+`template/CHANGELOG.md` follows the paths above.
 
 Push, the weekly run, a manual run and the merge queue run every lane.
 
