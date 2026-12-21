@@ -25,6 +25,10 @@ Instructions for coding agents working in this repository.
 - Pin every GitHub Action to a full commit SHA with a version comment.
 - Tests come in three tiers. Put a suite that a pull request cannot afford in
   `just test-heavy`, not in `just test`. {{ 'A manual run of `ci.yml` runs it' if ctx.light else 'The `ci:heavy` label runs it on a pull\n  request' }}. See [docs/engineering.md](docs/engineering.md#test-tiers).
+- Write tests that assert on structured output (`--json`) or snapshots, never
+  on parsed stdout text. Never `sleep` for readiness: wait on a condition with
+  a deadline. Never retry a flaky test locally: quarantine it with a bead id.
+  See [docs/engineering.md](docs/engineering.md#writing-tests).
 - `scripts/setup-repo.sh` tries to enable immutable releases; check the state
   before you rely on it. A published release's assets and tag are locked, so
   upload every asset to an unpublished release before you publish it. If a

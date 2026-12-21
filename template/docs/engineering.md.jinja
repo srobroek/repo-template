@@ -182,6 +182,61 @@ does not apply to it.
 Record a departure from these tiers in the list under "Standards and
 departures".
 
+## Writing tests
+
+- Assert on structured output: call the code, or run the command with
+  `--json`, and compare fields. Never parse stdout text. For output too big to
+  compare by field, use a snapshot and read its diff in review.
+- Re-bless snapshots with one command, then read the diff before you commit:
+{%- if ctx.rust %}
+  - Rust: `cargo insta review`, if you install insta.
+{%- endif %}
+{%- if ctx.python %}
+  - Python: `pytest --inline-snapshot=fix` (inline-snapshot) or
+    `pytest --snapshot-update` (syrupy), if you install them.
+{%- endif %}
+{%- if ctx.ts %}
+  - TypeScript: {{ '`vitest -u`' if ctx.pnpm else '`bun test --update-snapshots`' }}.
+{%- endif %}
+{%- if ctx.go %}
+  - Go: golden files under `testdata/`, rewritten by `go test -update`. The
+    test declares the `-update` flag.
+{%- endif %}
+- Never `sleep` to wait for readiness. Wait on a condition with a deadline. Fail with
+  a message when the deadline passes.
+- Do not read the real clock in a test. Use a clock library or an injected
+  clock:
+{%- if ctx.go %}
+  - Go: `testing/synctest`.
+{%- endif %}
+{%- if ctx.python %}
+  - Python: time-machine, if you install it.
+{%- endif %}
+{%- if ctx.ts %}
+  - TypeScript: {{ 'vitest fake timers (`vi.useFakeTimers`)' if ctx.pnpm else '`setSystemTime` from `bun:test`' }}.
+{%- endif %}
+{%- if ctx.rust %}
+  - Rust: pass the clock in as a parameter.
+{%- endif %}
+- Flaky tests: never retry locally or inside a test. CI retries only in the
+  merge queue, as a stopgap, and every retried test needs a bead. To
+  quarantine a test you cannot fix at once, tag it `quarantine` and put the
+  bead id in the reason:
+{%- if ctx.python %}
+  - Python: `@pytest.mark.quarantine(reason="<bead id>: ...")`. Register the
+    marker in `pyproject.toml` first.
+{%- endif %}
+{%- if ctx.rust %}
+  - Rust: `#[ignore = "quarantine <bead id>: ..."]`.
+{%- endif %}
+{%- if ctx.ts %}
+  - TypeScript: `test.skip("quarantine <bead id>: ...")`.
+{%- endif %}
+{%- if ctx.go %}
+  - Go: put the test in a file that starts with `//go:build quarantine`.
+    Name the bead id in a comment. `go test -tags quarantine` runs it.
+{%- endif %}
+
 ## Releases
 
 - release-please opens the release PR and creates the stable release.
