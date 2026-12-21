@@ -8,6 +8,9 @@ Instructions for coding agents working in this repository.
 - Read [docs/engineering.md](docs/engineering.md) before you change code. It
   records the stack, the layout, the standards and how to build and test.
   Update it in the same PR when you change the stack.
+- Read [THREAT_MODEL.md](THREAT_MODEL.md) before you review, audit or test for
+  security. A finding that needs an attacker it puts out of scope is out of
+  scope, not a blocker.
 - Run `just setup` once, then `just ci` before you push. CI runs the same
   recipes.
 

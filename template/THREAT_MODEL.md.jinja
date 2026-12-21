@@ -1,0 +1,71 @@
+# Threat model: {{ project_name }}
+
+This is the baseline threat model that `srobroek/repo-template` ships. Edit it
+to fit {{ project_name }}: replace each placeholder line below, and keep the
+defaults that still hold. Reviews, audits, tests and agents read this file
+first. If it is missing they fall back to a threat-model ADR, then to
+[SECURITY.md](SECURITY.md), then to this baseline.
+
+## Assets
+
+What an attack or a mistake would damage. List the real ones:
+
+- The source code, the release assets and their provenance.
+- The credentials and tokens that CI and releases use.
+- The data the project reads, stores or produces for its users.
+- <!-- Add project-specific assets. -->
+
+## Trust boundaries
+
+Where input crosses from a party you don't control into the code:
+
+- The network: every response and request the project handles.
+- Files the user opens or points the project at.
+- Pull request content in CI: titles, branch names, diffs and workflow inputs.
+- <!-- Add project-specific boundaries, such as a plugin or provider interface. -->
+
+## In scope
+
+- Honest mistakes by maintainers and agents.
+- Crashes and partial writes, for example a process killed mid-write or a
+  full disk.
+- Bugs, including malformed and oversized input.
+- Ordinary concurrent use, such as two processes on one project.
+- Untrusted input at the boundaries above.
+
+## Out of scope
+
+These stay out of scope unless this repository says otherwise:
+
+- A deliberate attacker with local write access to the user's machine or
+  repository.
+- A malicious maintainer.
+- A hostile local process that swaps a file between a check and its use
+  (TOCTOU).
+- A compromised toolchain or operating system.
+
+## Accepted gaps
+
+Risks the project knows about and chooses not to fix. Give each an owner and a
+reason, or write "none":
+
+- None recorded yet.
+
+## How reviewers and tests use this
+
+- A finding or test that needs an out-of-scope attacker is out of scope. Report
+  it as such; it never blocks a change.
+- A finding for an in-scope case needs a concrete mistake, crash, input or
+  interleaving, not only a possible attacker.
+- A change that adds a defence against an out-of-scope attacker needs a reason
+  here first. Cost and friction count against it.
+
+## When to revisit
+
+Revisit this file, and record the change in the same PR, when:
+
+- the project takes input from a new boundary, or runs somewhere new, such as a
+  server or a shared machine;
+- it starts to hold credentials or data it didn't before;
+- a real incident or an accepted gap shows the model is wrong;
+- a release changes who can publish or merge.
