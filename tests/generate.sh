@@ -56,6 +56,15 @@ log "the prek config holds the ci-workflows baseline settings"
 # and keeps the sources, and the ciwf hooks appear only from the tag that has them.
 uvx --quiet --with pyyaml python "$root/tests/prek_baseline.py" .pre-commit-config.yaml "$(grep -rhoE 'ci-workflows/\.github/workflows/[a-z-]+\.yml@[0-9a-f]{40} # v[0-9.]+' .github/workflows | head -n 1 | sed 's/.*# //')" ||
   fail ".pre-commit-config.yaml does not follow the ci-workflows baseline"
+# The default pin renders no ciwf hooks. A second render pins v3.0.0, where the four hooks must appear.
+v3="$(mktemp -d)"
+copier_clean copy --trust --defaults --vcs-ref HEAD --quiet --skip-tasks \
+  --data-file "$answers" --data ciwf_version=v3.0.0 "$root" "$v3/render" ||
+  fail "the v3.0.0 render failed"
+uvx --quiet --with pyyaml python "$root/tests/prek_baseline.py" "$v3/render/.pre-commit-config.yaml" v3.0.0 ||
+  fail "the v3.0.0 render does not hold the ciwf hooks"
+rm -r "$v3/render"
+rmdir "$v3"
 
 log "the ci-workflows pin, its interface and the managed-CI header"
 # The rendered callers pin a real ci-workflows release. Every call must match
