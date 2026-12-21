@@ -54,7 +54,7 @@ cd "$dest"
 log "the prek config holds the ci-workflows baseline settings"
 # presets/prek/base.yaml in ci-workflows: both hook types install, the exclude skips the generated files
 # and keeps the sources, and the ciwf hooks appear only from the tag that has them.
-uvx --quiet --with pyyaml python "$root/tests/prek_baseline.py" .pre-commit-config.yaml "$(sed -n 's/^ciwf_version: *//p' .copier-answers.yml | head -n 1)" ||
+uvx --quiet --with pyyaml python "$root/tests/prek_baseline.py" .pre-commit-config.yaml "$(grep -rhoE 'ci-workflows/\.github/workflows/[a-z-]+\.yml@[0-9a-f]{40} # v[0-9.]+' .github/workflows | head -n 1 | sed 's/.*# //')" ||
   fail ".pre-commit-config.yaml does not follow the ci-workflows baseline"
 
 log "the ci-workflows pin, its interface and the managed-CI header"
