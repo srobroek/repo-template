@@ -191,13 +191,13 @@ departures".
 - Re-bless snapshots with one command, then read the diff before you commit:
 {%- endif %}
 {%- if ctx.rust %}
-  - Rust: `cargo insta review`. Add `insta` as a dev dependency and install
-    the `cargo-insta` CLI.
+  - Rust: with `insta` and the `cargo-insta` CLI installed,
+    `cargo insta review`.
 {%- endif %}
 {%- if ctx.python %}
-  - Python: `uv run pytest --inline-snapshot=fix` (inline-snapshot) or
-    `uv run pytest --snapshot-update` (syrupy). Add the one you pick to the
-    `dev` dependency group.
+  - Python: with inline-snapshot installed,
+    `uv run pytest --inline-snapshot=fix`. With syrupy installed,
+    `uv run pytest --snapshot-update`.
 {%- endif %}
 {%- if ctx.ts %}
   - TypeScript: {{ '`pnpm exec vitest run -u`' if ctx.pnpm else '`bun test --update-snapshots`' }}.
@@ -214,7 +214,8 @@ departures".
   - Go: `testing/synctest`.
 {%- endif %}
 {%- if ctx.python %}
-  - Python: time-machine. Add it to the `dev` dependency group.
+  - Python: with time-machine installed, freeze or move time with its
+    `time_machine.travel`.
 {%- endif %}
 {%- if ctx.ts %}
   - TypeScript: {{ 'vitest fake timers (`vi.useFakeTimers`)' if ctx.pnpm else '`setSystemTime` from `bun:test`' }}.
