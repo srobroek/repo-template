@@ -17,7 +17,7 @@ lanes:
   # prek on every file, when the hooks or their configuration change: the changed-file lint above
   # would not recheck the files that the new rules now cover. A path on no list is a possible
   # lint configuration (a new typos.toml, say), so it runs this lane. Only content that the
-  # changed-file lint covers in full is excluded: the Jinja sources, the shared task files, the
+  # changed-file lint covers in full is excluded: the Jinja sources, the two named helper files, the
   # licence texts, copier.yml and the known answer sets and expectations.
   lint-all:
     paths:
@@ -30,8 +30,8 @@ lanes:
       - "!release-please-config.json"
       - "!renovate.json"
       - "!template/**"
-      - "!includes/**"
-      - "!tasks/**"
+      - "!includes/ctx.jinja"
+      - "!tasks/post-copy.sh"
       - "!licenses/**"
       - "!copier.yml"
       - "!tests/generate.sh"
