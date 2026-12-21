@@ -16,7 +16,7 @@ departure from a standard) updates this file in the same PR.
 | Rust | stable toolchain through mise, edition 2024; cargo-nextest for tests; sccache as `RUSTC_WRAPPER` | `mise.toml`, `Cargo.toml`, `.cargo/config.toml` |
 {%- endif %}
 {%- if ctx.python %}
-| Python | uv, hatchling, pytest (with xdist, randomly, timeout, socket, time-machine, inline-snapshot and syrupy), pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
+| Python | uv, hatchling, pytest (plugins: see "Python tests"), pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
 {%- endif %}
 {%- if ctx.ts %}
 | TypeScript | {{ ts_package_manager }}, {{ 'vitest' if ctx.pnpm else 'bun test' }}, Biome (prek hook) | `mise.toml`, `package.json`, `.pre-commit-config.yaml` |
@@ -185,19 +185,22 @@ departures".
 
 ## Python tests
 
-`pyproject.toml` sets the pytest defaults, and the dev group installs the
-plugins.
+A project created from the template sets the pytest defaults in
+`pyproject.toml`, and its dev group installs the plugins. `copier update` does
+not change `pyproject.toml` or add the sample tests to an older project: copy
+the settings you want.
 
 - **Order and speed:** `pytest-randomly` shuffles the tests and prints its seed.
-  Reproduce a failure with `--randomly-seed=<seed>`, or turn the
-  shuffle off with `-p no:randomly`. `just test-python` runs serially. To run in
+  Reproduce a failure with `--randomly-seed=<seed>`, replay the last local run
+  with `uv run --frozen pytest --randomly-seed=last`, or turn the shuffle off
+  with `-p no:randomly`. `just test-python` runs serially. To run in
   parallel, use `uv run --frozen pytest -n auto --dist loadgroup` (pytest-xdist).
   Put tests that share one resource in a group with
   `@pytest.mark.xdist_group("name")`. With `loadgroup`, a group runs on one worker.
-- **Hang guard:** `timeout = 60` (pytest-timeout, `thread` method) ends a hung
-  test with a stack dump. The thread method stops the whole run, which is the
-  safe choice for a test that is stuck in a C call. Raise the limit for one test
-  with `@pytest.mark.timeout(300)`.
+- **Hang guard:** `timeout = 60` (pytest-timeout, `thread` method). When the
+  timer fires, it dumps the stacks and exits the test process. The CI job
+  timeout is the backstop. Raise the limit for one test with
+  `@pytest.mark.timeout(300)`.
 - **No network:** `--disable-socket --allow-unix-socket` blocks network sockets
   in every test (pytest-socket). Unix sockets stay open because asyncio needs
   them. An integration test opts out with `@pytest.mark.enable_socket`.

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # `copier update` refreshes the shared bases and keeps the repository's own
 # settings: render, customise the root config, change the template's base,
-# update, then check both edits survive.
+# update, then check both edits survive. A Python project made before the
+# test defaults gets neither the new pyproject.toml nor the sample tests.
 #
 # Usage: tests/update.sh
 set -euo pipefail
@@ -62,4 +63,35 @@ grep -qF 'repository fixture' "$dest/.gitleaks.toml" || fail "the repository's a
 if grep -q '\.rej$' < <(git -C "$dest" ls-files -mo --exclude-standard); then
   fail "copier update left conflicts"
 fi
+# An existing Python project. Template v0 has no sample tests and an old
+# hatchling pin; v1 (the working tree) adds the tests and moves the pin, as the
+# test-defaults release does. The update must change neither.
+py_tpl=$scratch/py-template
+py_dest=$scratch/py-repo
+mkdir -p "$py_tpl"
+git -C "$root" ls-files -z --cached --others --exclude-standard |
+  (cd "$root" && xargs -0 cp --parents -t "$py_tpl")
+git -C "$py_tpl" init -q -b main
+rm -r "$py_tpl"/template/tests/*test_snapshots.py* "$py_tpl"/template/tests/*__snapshots__*
+sed -i 's/hatchling==1\.33\.0/hatchling==1.0.0/' "$py_tpl"/template/*pyproject.toml*
+git -C "$py_tpl" add -A
+commit "$py_tpl" "template v0"
+
+copier copy --trust --defaults --skip-tasks --quiet \
+  --data-file "$root/tests/answers/python.yml" "$py_tpl" "$py_dest"
+git -C "$py_dest" init -q -b main
+git -C "$py_dest" add -A
+commit "$py_dest" "render"
+grep -qF 'hatchling==1.0.0' "$py_dest/pyproject.toml" || fail "the v0 render has no old pin"
+
+git -C "$root" ls-files -z --cached --others --exclude-standard |
+  (cd "$root" && xargs -0 cp --parents -t "$py_tpl")
+git -C "$py_tpl" add -A
+commit "$py_tpl" "template v1"
+
+(cd "$py_dest" && copier update --trust --defaults --skip-tasks --quiet)
+
+grep -qF 'hatchling==1.0.0' "$py_dest/pyproject.toml" || fail "update changed the project's pyproject.toml"
+[ ! -e "$py_dest/tests/test_snapshots.py" ] || fail "update added a sample test"
+[ ! -e "$py_dest/tests/__snapshots__" ] || fail "update added a snapshot"
 echo "update: passed"

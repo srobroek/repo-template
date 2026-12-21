@@ -6,6 +6,18 @@ _min_copier_version: "9.4"
 _subdirectory: template
 _answers_file: .copier-answers.yml
 _templates_suffix: .jinja
+# New projects only: the Python test defaults change the dependency list (so
+# uv.lock) and turn on the socket ban and timeout, which an existing project
+# must adopt by choice. pyproject.toml is the project's after the first copy,
+# and an update adds no sample tests (the operation is known in _exclude only).
+_skip_if_exists:
+  - pyproject.toml
+_exclude:
+  - |
+    {% if _copier_operation == 'update' %}
+    tests/test_snapshots.py
+    tests/__snapshots__
+    {% endif %}
 
 project_name:
   type: str

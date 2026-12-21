@@ -49,8 +49,9 @@ typeCheckingMode = "strict"
 # `-p no:randomly` turns it off). Parallel runs are opt-in: `-n auto --dist
 # loadgroup` (pytest-xdist). The socket guard blocks network calls but allows
 # unix sockets, which asyncio needs; mark an integration test with
-# `@pytest.mark.enable_socket`. The hang guard uses the thread method, which
-# also stops a test that is stuck in a C call, and ends the run with a stack dump.
+# `@pytest.mark.enable_socket`. The hang guard uses the thread method: when the
+# timer fires it dumps the stacks and exits the test process. The CI job timeout
+# is the backstop.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = [

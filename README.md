@@ -257,7 +257,9 @@ days.
 - `just python-install` runs `uv sync --frozen`. `just check-python` runs
   it, then `uv lock --check`, then pyright. `pyproject.toml` sets
   `python-downloads = "manual"`, so uv uses the Python that mise installs.
-- A Python project gets these pytest defaults, pinned in `pyproject.toml`:
+- A new Python project gets these pytest defaults, pinned in `pyproject.toml`.
+  `copier update` leaves `pyproject.toml` alone and adds no sample tests. An
+  existing project keeps its lockfile and test behavior:
   - pytest-xdist, opt-in with `-n auto --dist loadgroup`.
   - pytest-randomly.
   - pytest-timeout (60 s, thread method).
