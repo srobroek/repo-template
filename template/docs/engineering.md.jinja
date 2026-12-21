@@ -208,8 +208,8 @@ the settings you want.
   `@time_machine.travel(..., tick=False)`.
 - **Snapshots:** `inline-snapshot` keeps small expected values in the test
   (`pytest --inline-snapshot=create,fix`). `syrupy` keeps large outputs in
-  `tests/__snapshots__/` (`pytest --snapshot-update`). Commit both, and review
-  the diff. `tests/test_snapshots.py` shows each pattern.
+  `tests/samples/__snapshots__/` (`pytest --snapshot-update`). Commit both, and review
+  the diff. `tests/samples/snapshot_samples_test.py` shows each pattern.
 - **Flaky tests:** mark a known flaky test `@pytest.mark.quarantine`. The
   template registers the marker, and `--strict-markers` rejects a misspelled one.
 - **Bytecode:** the justfile exports `UV_COMPILE_BYTECODE=1`, so `uv sync` compiles

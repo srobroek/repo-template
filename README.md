@@ -261,9 +261,9 @@ days.
   **`copier update` does not change `pyproject.toml` and adds no sample
   tests.** A template change to it (a new dependency, a tool pin, a pytest
   setting) reaches only new projects; an existing project copies what it
-  wants, then runs `uv lock`. The update cannot refresh `uv.lock` itself:
-  copier runs tasks before it re-applies the project's own edits. The
-  defaults:
+  wants, then runs `uv lock`. An ordinary `_tasks` entry cannot refresh
+  `uv.lock` safely: copier runs it before it re-applies the project's own
+  edits. The defaults:
   - pytest-xdist, opt-in with `-n auto --dist loadgroup`.
   - pytest-randomly.
   - pytest-timeout (60 s, thread method).

@@ -9,21 +9,20 @@ _templates_suffix: .jinja
 # Limitation: pyproject.toml reaches a project once, at `copier copy`. A later
 # template change to it (a dependency, a tool pin, a pytest setting) never
 # reaches an existing project through `copier update`; the project copies what
-# it wants. Why not let the update apply it and refresh uv.lock in a `_tasks`
-# entry: copier runs tasks in the destination before it re-applies the
-# project's own diff, so `uv lock` sees the bare template pyproject.toml and
-# drops the project's dependencies from uv.lock. The first update from a
-# template without such a task also leaves conflict markers in uv.lock (tried,
-# copier 9.19.1). Skipping pyproject.toml keeps uv.lock current and the socket
-# ban and timeout off until the project adopts them. An update also adds no
-# sample tests (the operation is known in _exclude only).
+# it wants. Why not let the update apply it and refresh uv.lock in an
+# ordinary `_tasks` entry: copier runs tasks in the destination before it
+# re-applies the project's own diff, so `uv lock` sees the bare template
+# pyproject.toml and drops the project's dependencies from uv.lock. The first
+# update from a template without such a task also leaves conflict markers in
+# uv.lock (tried, copier 9.19.1). Skipping pyproject.toml keeps uv.lock current
+# and the socket ban and timeout off until the project adopts them. An update
+# also adds no sample tests (the operation is known in _exclude only).
 _skip_if_exists:
   - pyproject.toml
 _exclude:
   - |
     {% if _copier_operation == 'update' %}
-    tests/test_snapshots.py
-    tests/__snapshots__
+    tests/samples
     {% endif %}
 
 project_name:
