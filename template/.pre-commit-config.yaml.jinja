@@ -7,7 +7,15 @@
 # toolchain or binary that mise.toml pins: formatters that belong to a
 # language toolchain, and tools whose remote hook compiles from source.
 # Tool settings extend the bases in .config/ciwf/ that `copier update` syncs.
-exclude: ^(\.beads|\.specify|\.claude|LICENSES)/|^LICENSE$
+# Both hook types install with `just hooks`: the commit-msg hooks check the message.
+# This file follows the base fragment of the ci-workflows prek baseline (presets/prek/base.yaml).
+# The language hooks differ on purpose: biome-ci and ruff-format only check, and gofmt is local,
+# because golangci-lint compiles Go. ciwf-presets-drift enforces the baseline only in a
+# repository whose .config/ciwf/MANIFEST.json lists .pre-commit-config.yaml as verified.
+# release-please and the package managers write the changelog, the manifest and the lock files,
+# so no hook runs on them.
+default_install_hook_types: [pre-commit, commit-msg]
+exclude: ^(\.beads|\.specify|\.claude|LICENSES)/|^LICENSE$|(^|/)(CHANGELOG\.md|\.release-please-manifest\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|uv\.lock|poetry\.lock|Cargo\.lock|go\.sum)$
 repos:
   - repo: builtin
     hooks:
@@ -18,6 +26,8 @@ repos:
       - id: check-added-large-files
       - id: end-of-file-fixer
       - id: trailing-whitespace
+        # Two trailing spaces are a hard line break in Markdown.
+        args: [--markdown-linebreak-ext=md]
   - repo: https://github.com/crate-ci/typos
     rev: v1.53.0
     hooks:
@@ -56,9 +66,21 @@ repos:
     rev: 0.40.0
     hooks:
       - id: check-github-workflows
+      - id: check-github-actions
       - id: check-github-issue-config
       - id: check-github-issue-forms
       - id: check-renovate
+{%- if ctx.ciwf_hooks %}
+  # The ci-workflows hooks, at the version the callers pin. The two commit-msg hooks check the
+  # message from v3.0.0 on; ciwf-header and ciwf-presets-drift check nothing without a manifest.
+  - repo: https://github.com/sjors-agentic/ci-workflows
+    rev: {{ ciwf_version }}
+    hooks:
+      - id: ciwf-header
+      - id: ciwf-presets-drift
+      - id: close-keywords
+      - id: no-ai-attribution
+{%- endif %}
 {%- if containerfile %}
   # The wrapper ships the hadolint binary, so the hook needs no Docker.
   - repo: https://github.com/AleksaC/hadolint-py
