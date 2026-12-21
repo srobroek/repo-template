@@ -79,19 +79,21 @@ departure from a standard) updates this file in the same PR.
 ### Rust tests
 
 - `just test-rust` runs `cargo nextest run` and `cargo test --doc`, because
-  nextest skips doc tests. `.config/nextest.toml` holds the profiles: `default`
-  for local runs, and `ci` (with `ci.junit`) for CI. It mirrors the
-  ci-workflows nextest preset. No profile retries. CI adds retries in the merge
-  queue only. Fix a flaky test or give it a per-test override. Never set a
-  global retry.
+  nextest skips doc tests. `.config/nextest.toml` holds two profiles: `default`
+  for local runs, and `ci` for CI, which the recipe selects when the `CI`
+  variable is set. `ci` writes a JUnit report to `target/nextest/ci/junit.xml`
+  and mirrors the ci-workflows nextest preset. No profile retries, and the
+  pinned CI runner passes no `--retries`. Fix a flaky test or give it a
+  per-test override. Never set a global retry.
 - Assert on structured output or on a snapshot, not on parsed text. `insta`
   stores the expected value with the test. Use `insta::assert_snapshot!`, or
   `assert_json_snapshot!` after you add the `json` feature.
 - After an intended change, run `cargo insta review` to accept or reject each
-  diff, or `cargo insta accept` to take them all. Commit the `.snap` files.
-  A stale snapshot fails the CI run, because CI writes no snapshots.
-- Install the tool once with `cargo install --locked cargo-insta`. `mise.toml`
-  leaves it out, because the aqua package has no linux/arm64 build.
+  diff, or `cargo insta accept` to take them all. An inline snapshot edits the
+  test source, so commit that file. A file snapshot writes a `.snap` file, so
+  commit it. A stale snapshot fails the CI run, because CI writes no snapshots.
+- `mise.toml` pins `cargo-insta` through the `cargo:` backend, which builds it
+  from source, because the aqua package has no linux/arm64 build.
 - A crate with a command-line binary can add `snapbox` and `trycmd`.
   `Cargo.toml` lists both as comments in `[dev-dependencies]`. Remove the `#`.
   `snapbox` snapshots output (`.stdout_eq(file![...])`, re-bless with

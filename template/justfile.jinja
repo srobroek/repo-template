@@ -65,8 +65,10 @@ check-rust:
     cargo clippy --workspace --all-targets --locked -- -D warnings
 
 # nextest runs the tests; it does not run doc tests, so cargo test --doc does.
+# CI (the CI variable is set) uses the `ci` profile, which writes
+# target/nextest/ci/junit.xml; a local run uses the `default` profile.
 test-rust:
-    cargo nextest run --workspace --locked --no-tests=warn
+    cargo nextest run --workspace --locked --no-tests=warn --profile "$([ -n "${CI:-}" ] && echo ci || echo default)"
     cargo test --doc --workspace --locked
 {%- endif %}
 {%- if ctx.python %}

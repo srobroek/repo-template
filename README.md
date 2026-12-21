@@ -236,9 +236,12 @@ lockfile, because `setup-ci` installs the project of every lockfile at the
 root. The Rust, Go, shell and Terraform jobs install no project.
 
 The Rust tests run with `cargo nextest` and `cargo test --doc`. A rendered
-`.config/nextest.toml` holds the `default`, `ci` and `ci.junit` profiles, each
-with a `slow-timeout` and no retries. CI adds retries in the merge queue only.
-The `ci` profile mirrors the ci-workflows nextest preset. Tests use `insta`
+`.config/nextest.toml` holds the `default` and `ci` profiles. Each has a
+`slow-timeout` and no retries. `ci` inherits `default` and mirrors the
+ci-workflows nextest preset. `just test-rust` runs `ci` when the `CI` variable
+is present, so CI writes a JUnit report to `target/nextest/ci/junit.xml`
+(`[profile.ci.junit]` configures it). A runner that passes `--retries` could
+add merge queue retries. The pinned custom runner does not. Tests use `insta`
 for snapshots (`cargo insta review` blesses a change, see Local development).
 No file sets a cargo target directory: each repository builds into its own
 `target/`.
@@ -258,8 +261,9 @@ days.
 ### Local development
 
 - `mise.toml` installs `sccache` and `cargo-nextest` with Rust, and sets
-  `RUSTC_WRAPPER=sccache`. The aqua package of `cargo-insta` has no
-  linux/arm64 build, so install it with `cargo install --locked cargo-insta`.
+  `RUSTC_WRAPPER=sccache`. It also installs `cargo-insta` with the `cargo:`
+  backend, which builds it from source (the aqua package has no linux/arm64
+  build), so the first `mise install` takes longer.
 - `.cargo/config.toml` sets `net.retry` and no target directory.
 - `just python-install` runs `uv sync --frozen`. `just check-python` runs
   it, then `uv lock --check`, then pyright. `pyproject.toml` sets

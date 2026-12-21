@@ -236,6 +236,14 @@ mise exec -- just --summary
 log "just ci"
 mise exec -- just ci
 
+if [ -f Cargo.toml ]; then
+  log "CI selects the nextest ci profile, which writes a JUnit report"
+  mise exec -- cargo insta --version
+  rm -f target/nextest/ci/junit.xml
+  CI=true mise exec -- just test-rust
+  grep -q '<testsuites' target/nextest/ci/junit.xml || fail "CI=true just test-rust wrote no JUnit report"
+fi
+
 log "gitleaks-staged blocks a staged secret"
 # A GitHub token shape with random characters, built at run time so that this
 # file holds no secret-like string.

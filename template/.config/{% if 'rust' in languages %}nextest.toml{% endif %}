@@ -1,8 +1,10 @@
-# cargo-nextest profiles. The `ci` profile mirrors the ci-workflows nextest
-# preset (presets/nextest/nextest.toml); keep the two in step.
+# cargo-nextest profiles. `just test-rust` selects `ci` when the CI variable is
+# set, and `default` otherwise. `ci` inherits `default`. It mirrors the
+# ci-workflows nextest preset (presets/nextest/nextest.toml); keep the two in
+# step.
 #
-# No profile sets retries. CI adds --retries in the merge queue only, so a flaky
-# test fails a pull request run instead of hiding behind a retry.
+# No profile sets retries. A runner that passes --retries could add them for the
+# merge queue. The pinned runner does not, so a flaky test fails the run.
 
 [profile.default]
 # Warn after 60 s, kill after four periods (4 minutes).
@@ -13,6 +15,7 @@ fail-fast = false
 # Warn after 30 s, kill after four periods (2 minutes).
 slow-timeout = { period = "30s", terminate-after = 4 }
 
+# The JUnit report of `--profile ci`: target/nextest/ci/junit.xml.
 [profile.ci.junit]
 path = "junit.xml"
 
