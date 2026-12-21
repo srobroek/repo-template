@@ -187,30 +187,34 @@ departures".
 - Assert on structured output: call the code, or run the command with
   `--json`, and compare fields. Never parse stdout text. For output too big to
   compare by field, use a snapshot and read its diff in review.
+{%- if ctx.rust or ctx.python or ctx.ts or ctx.go %}
 - Re-bless snapshots with one command, then read the diff before you commit:
+{%- endif %}
 {%- if ctx.rust %}
-  - Rust: `cargo insta review`, if you install insta.
+  - Rust: `cargo insta review`. Add `insta` as a dev dependency and install
+    the `cargo-insta` CLI.
 {%- endif %}
 {%- if ctx.python %}
-  - Python: `pytest --inline-snapshot=fix` (inline-snapshot) or
-    `pytest --snapshot-update` (syrupy), if you install them.
+  - Python: `uv run pytest --inline-snapshot=fix` (inline-snapshot) or
+    `uv run pytest --snapshot-update` (syrupy). Add the one you pick to the
+    `dev` dependency group.
 {%- endif %}
 {%- if ctx.ts %}
-  - TypeScript: {{ '`vitest -u`' if ctx.pnpm else '`bun test --update-snapshots`' }}.
+  - TypeScript: {{ '`pnpm exec vitest run -u`' if ctx.pnpm else '`bun test --update-snapshots`' }}.
 {%- endif %}
 {%- if ctx.go %}
   - Go: golden files under `testdata/`, rewritten by `go test -update`. The
     test declares the `-update` flag.
 {%- endif %}
-- Never `sleep` to wait for readiness. Wait on a condition with a deadline. Fail with
-  a message when the deadline passes.
+- Never `sleep` to wait for readiness. Wait on a condition with a deadline.
+  Fail with a message when the deadline passes.
 - Do not read the real clock in a test. Use a clock library or an injected
-  clock:
+  clock{{ ':' if (ctx.rust or ctx.python or ctx.ts or ctx.go) else '.' }}
 {%- if ctx.go %}
   - Go: `testing/synctest`.
 {%- endif %}
 {%- if ctx.python %}
-  - Python: time-machine, if you install it.
+  - Python: time-machine. Add it to the `dev` dependency group.
 {%- endif %}
 {%- if ctx.ts %}
   - TypeScript: {{ 'vitest fake timers (`vi.useFakeTimers`)' if ctx.pnpm else '`setSystemTime` from `bun:test`' }}.
@@ -221,13 +225,17 @@ departures".
 - Flaky tests: never retry locally or inside a test. CI retries only in the
   merge queue, as a stopgap, and every retried test needs a bead. To
   quarantine a test you cannot fix at once, tag it `quarantine` and put the
-  bead id in the reason:
+  bead id in the reason{{ ':' if (ctx.rust or ctx.python or ctx.ts or ctx.go) else '.' }}
 {%- if ctx.python %}
-  - Python: `@pytest.mark.quarantine(reason="<bead id>: ...")`. Register the
-    marker in `pyproject.toml` first.
+  - Python: `@pytest.mark.quarantine(reason="<bead id>: ...")`. Tagging does
+    not skip the test. In `[tool.pytest.ini_options]`, register the marker
+    with `markers = ["quarantine: tracked by a bead"]` and exclude it from
+    the default run with `addopts = "-m 'not quarantine'"`. Run the
+    quarantined tests on purpose with `uv run pytest -m quarantine`.
 {%- endif %}
 {%- if ctx.rust %}
-  - Rust: `#[ignore = "quarantine <bead id>: ..."]`.
+  - Rust: `#[ignore = "quarantine <bead id>: ..."]`. Run the ignored tests
+    on purpose with `cargo nextest run --run-ignored ignored-only`.
 {%- endif %}
 {%- if ctx.ts %}
   - TypeScript: `test.skip("quarantine <bead id>: ...")`.
