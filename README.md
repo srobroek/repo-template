@@ -17,7 +17,7 @@ A rendered repository has:
 - The lockfiles of the package managers.
 - `mise.toml` with every tool pinned.
 - A `justfile`. Its `just ci` runs the same hooks, checks and tests as CI.
-- prek hooks from remote hook repositories, pinned by tag.
+- prek hooks from remote hook repositories, pinned by tag. `just hooks` installs the pre-commit and commit-msg hooks. They hold the ci-workflows baseline (`presets/prek`), and the `ciwf-presets-drift` hook checks that.
 - Thin GitHub Actions callers of
   [sjors-agentic/ci-workflows](https://github.com/sjors-agentic/ci-workflows):
   - `ci.yml`

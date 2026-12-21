@@ -22,6 +22,9 @@
 {%- set repo_level_secrets = (not is_org) or (not public) -%}
 {%- set copyleft = license in ['MPL-2.0', 'AGPL-3.0-only', 'GPL-3.0-only'] -%}
 {%- set repo = github_owner ~ '/' ~ project_name -%}
+{#- ci-workflows publishes the commit-msg hooks and a ciwf-header that accepts a repository without a
+    manifest from v3.0.0 on (presets/prek in ci-workflows). -#}
+{%- set ciwf_hooks = (ciwf_version | replace('v', '')).split('.')[0] | int >= 3 -%}
 {#- The Go package name: the project name without dashes, never a keyword. -#}
 {%- set go_package = project_name | replace('-', '') -%}
 {%- if go_package in ['break', 'case', 'chan', 'const', 'continue', 'default', 'defer', 'else', 'fallthrough', 'for', 'func', 'go', 'goto', 'if', 'import', 'interface', 'map', 'package', 'range', 'return', 'select', 'struct', 'switch', 'type', 'var'] -%}

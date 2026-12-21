@@ -12,9 +12,12 @@ default:
     @just --list
 
 # Install the pinned tools and the git hooks.
-setup:
+setup: && hooks
     mise install
-    prek install
+
+# Install the git hooks: pre-commit for the files, commit-msg for the message.
+hooks:
+    prek install --hook-type pre-commit --hook-type commit-msg
 
 # Every hook on every file.
 lint:
