@@ -324,6 +324,21 @@ settings.
 `.editorconfig`, `rustfmt.toml` and `deny.toml` cannot extend a base, so Copier
 syncs the whole file.
 
+## Update an existing repository
+
+`copier update --trust` changes the manifests but not the lockfiles, because
+the post-copy task writes lockfiles only on `copier copy`. When an update adds
+a dependency, the old lockfile is stale and CI fails until you refresh it.
+
+For Rust, the update that adds `insta` needs one step. Run `mise install`.
+Then run `mise exec -- cargo check --tests`, which adds the new entries to
+`Cargo.lock`. Commit the lockfile with the template update. Clippy and nextest
+run with `--locked`, so keep `--locked` in CI: it is what reports the stale
+lockfile.
+
+`tests/update.sh` covers the base sync with a shell project. It does not cover
+a lockfile.
+
 ## Develop the template
 
 `mise install` provides `just`, `prek` and `uv`. The tests run Copier through

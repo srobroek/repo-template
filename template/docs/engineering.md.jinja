@@ -99,6 +99,10 @@ departure from a standard) updates this file in the same PR.
   `snapbox` snapshots output (`.stdout_eq(file![...])`, re-bless with
   `SNAPSHOTS=overwrite`). `trycmd` keeps many flag combinations as `.toml` or
   `.md` case files.
+- After `copier update --trust` adds a dependency (such as `insta`), run
+  `mise install` and `mise exec -- cargo check --tests` once. Commit the new
+  `Cargo.lock` with the update. Clippy and nextest run with `--locked`, so they
+  fail on a stale lockfile. Keep `--locked` in CI.
 - `[profile.dev]` keeps line tables only, and `[profile.dev.package."*"]` keeps
   no debug info for dependencies. Set `CARGO_PROFILE_DEV_DEBUG=true` to debug
   locals.
