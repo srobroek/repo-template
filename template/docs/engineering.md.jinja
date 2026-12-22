@@ -24,10 +24,10 @@ departure from a standard) updates this file in the same PR.
 | Python | uv (`UV_COMPILE_BYTECODE=1`), hatchling, pytest, pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
 {%- endif %}
 {%- if ctx.ts %}
-| TypeScript | {{ ts_package_manager }}, {{ 'vitest' if ctx.pnpm else 'bun test' }}, Biome (prek hook) | `mise.toml`, `package.json`, `.pre-commit-config.yaml` |
+| TypeScript | {{ ts_package_manager }}, {{ 'vitest (junit reporter in vitest.config.ts)' if ctx.pnpm else 'bun test' }}, fast-check, Biome (prek hook) | `mise.toml`, `package.json`, `.pre-commit-config.yaml` |
 {%- endif %}
 {%- if ctx.go %}
-| Go | go, golangci-lint | `mise.toml`, `go.mod` |
+| Go | go (CI runs `go test -shuffle=on`: random test order), golangci-lint | `mise.toml`, `go.mod` |
 {%- endif %}
 {%- if ctx.shell %}
 | Shell | bash, bats; shellcheck and shfmt (prek hooks) | `mise.toml`, `.pre-commit-config.yaml` |
@@ -43,6 +43,13 @@ departure from a standard) updates this file in the same PR.
 | Releases | release-please through the org release App{{ '; a release candidate gates each release' if require_rc else '' }} | `release-please-config.json`, `.github/release-families.yml` |
 | Dependencies | Renovate, shared preset | `renovate.json` |
 | Licence data | REUSE | `REUSE.toml`, `LICENSES/` |
+{%- if ctx.ts %}
+
+After `copier update` adds a dependency to `package.json`, refresh the lockfile
+and commit it with the update: `{{ 'pnpm install --lockfile-only' if ctx.pnpm else 'bun install --lockfile-only' }}`.
+Update never writes lockfiles, and CI installs with `--frozen-lockfile`, so a
+stale lock fails the install.
+{%- endif %}
 
 ## Layout
 

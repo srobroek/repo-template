@@ -49,3 +49,4 @@ has:.github/workflows/pr-title.yml:merge_group:
 has:.github/workflows/pr-title.yml:format('title-pr-{0}', github.event.pull_request.number)
 +"context": "pr-title / check"
 ci-CI_RUNNER
+has:vitest.config.ts:"junit"
