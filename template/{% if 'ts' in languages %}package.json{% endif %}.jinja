@@ -9,12 +9,15 @@
 {%- if ts_package_manager == 'pnpm' %}
   "packageManager": "pnpm@10.34.10",
   "devDependencies": {
+    "@fast-check/vitest": "0.6.2",
+    "fast-check": "5.0.1",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 {%- else %}
   "devDependencies": {
     "@types/bun": "1.4.5",
+    "fast-check": "5.0.1",
     "typescript": "7.1.2"
   }
 {%- endif %}

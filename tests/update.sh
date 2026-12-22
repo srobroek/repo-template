@@ -20,6 +20,53 @@ fail() {
 }
 commit() { git -C "$1" -c user.name=test -c user.email=test@example.invalid commit -qm "$2"; }
 
+# An existing TypeScript project, made before the fast-check dependencies.
+# `copier update` adds them to package.json and never writes the lockfile, so
+# the frozen install that `task ts-install` runs fails until the project
+# refreshes its lock with the command that the README gives. Template v0 is the
+# working tree without the fast-check lines in package.json.
+ts_update() {
+  local pm=$1 frozen=$2 refresh=$3
+  local ts_tpl=$scratch/ts-$pm-template ts_dest=$scratch/ts-$pm-repo
+  if ! command -v "$pm" >/dev/null 2>&1; then
+    echo "update: $pm is not installed; skipped its lockfile check" >&2
+    return 0
+  fi
+  mkdir -p "$ts_tpl"
+  git -C "$root" ls-files -z --cached --others --exclude-standard |
+    (cd "$root" && xargs -0 cp --parents -t "$ts_tpl")
+  git -C "$ts_tpl" init -q -b main
+  sed -i.bak '/"fast-check"\|"@fast-check\/vitest"/d' "$ts_tpl"/template/*package.json*
+  rm "$ts_tpl"/template/*package.json*.bak
+  ! grep -qF 'fast-check' "$ts_tpl"/template/*package.json* || fail "template v0 still lists fast-check"
+  git -C "$ts_tpl" add -A
+  commit "$ts_tpl" "template v0"
+
+  copier copy --trust --defaults --skip-tasks --quiet --data "ts_package_manager=$pm" \
+    --data-file "$root/tests/answers/ts.yml" "$ts_tpl" "$ts_dest"
+  git -C "$ts_dest" init -q -b main
+  ! grep -qF 'fast-check' "$ts_dest/package.json" || fail "the $pm v0 render lists fast-check"
+  (cd "$ts_dest" && $refresh >/dev/null) || fail "$pm could not write the lockfile"
+  (cd "$ts_dest" && $frozen >/dev/null 2>&1) || fail "the $pm lock is stale before the update"
+  git -C "$ts_dest" add -A
+  commit "$ts_dest" "render"
+
+  git -C "$root" ls-files -z --cached --others --exclude-standard |
+    (cd "$root" && xargs -0 cp --parents -t "$ts_tpl")
+  git -C "$ts_tpl" add -A
+  commit "$ts_tpl" "template v1"
+  (cd "$ts_dest" && copier update --trust --defaults --skip-tasks --quiet)
+
+  grep -qF 'fast-check' "$ts_dest/package.json" || fail "the $pm update did not add fast-check"
+  if (cd "$ts_dest" && $frozen >/dev/null 2>&1); then
+    fail "the $pm update left a lockfile that passes the frozen install"
+  fi
+  (cd "$ts_dest" && $refresh >/dev/null) || fail "the documented $pm refresh failed"
+  (cd "$ts_dest" && $frozen >/dev/null 2>&1) || fail "the documented $pm refresh left a stale lockfile"
+}
+ts_update pnpm "pnpm install --frozen-lockfile --lockfile-only" "pnpm install --lockfile-only"
+ts_update bun "bun install --frozen-lockfile --lockfile-only" "bun install --lockfile-only"
+
 # The template as it is in the working tree, as a repository of its own, so
 # the test also covers uncommitted changes.
 mkdir -p "$tpl"
