@@ -220,7 +220,7 @@ ciwf_sha:
 ciwf_version:
   type: str
   when: false
-  default: v3.0.0
+  default: v3.1.0
 
 _tasks:
   # A list runs without a shell, so no answer is parsed as shell syntax.
