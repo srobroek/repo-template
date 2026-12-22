@@ -1,0 +1,5 @@
+# Task reads the shared tasks from ci-workflows (Taskfile.yml includes). A release tag is immutable,
+# so github.com is trusted and the cache lasts 30 days; a bumped tag is a new URL.
+remote:
+  trusted-hosts: [github.com]
+  cache-expiry: 720h

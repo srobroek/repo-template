@@ -1,7 +1,7 @@
 ---
 # Every language (TypeScript with bun, OpenTofu). Public, organization-owned:
 # merge queue, both pool classes. AGPL-3.0-only, docs site, SpecKit, release
-# candidates (require_rc), staged (fast gate). The
+# candidates (require_rc), staged (fast gate), hadolint baseline (containerfile). The
 # description has quotes, a backslash and an emoji; the copyright holder has
 # quotes.
 project_name: demo-all
@@ -16,6 +16,7 @@ iac_tool: opentofu
 python_package: demo_all
 license: AGPL-3.0-only
 docs_site: true
+containerfile: true
 stages: true
 require_rc: true
 beads: embedded

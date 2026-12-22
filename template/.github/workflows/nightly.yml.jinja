@@ -53,9 +53,6 @@ jobs:
       lanes: '{{ ctx.heavy_lanes }}'
       contracts: none
       bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
-      blacksmith-enabled: {% raw %}${{ vars.BLACKSMITH_ENABLED }}{% endraw %}
-    secrets:
-      RUNNER_SELECT_APP_KEY: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
 
   heavy:
     needs: plan
@@ -63,8 +60,10 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/heavy.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+{%- if ctx.routed %}
     with:
-      runs-on: {% raw %}${{ needs.plan.outputs.runs-on-heavy }}{% endraw %}
+      runs-on: {{ ctx.runs_on() }}
+{%- endif %}
 {% endif %}
   supply-chain:
     permissions:

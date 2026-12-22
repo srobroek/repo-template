@@ -16,9 +16,6 @@ indent_size = 4
 [*.go]
 indent_style = tab
 
-[{justfile,*.just}]
-indent_size = 4
-
 # shfmt reads these keys.
 [*.{sh,bash,bats}]
 switch_case_indent = true

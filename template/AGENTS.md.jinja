@@ -8,7 +8,15 @@ Instructions for coding agents working in this repository.
 - Read [docs/engineering.md](docs/engineering.md) before you change code. It
   records the stack, the layout, the standards and how to build and test.
   Update it in the same PR when you change the stack.
-- Run `just setup` once, then `just ci` before you push. CI runs the same
+- Read [THREAT_MODEL.md](THREAT_MODEL.md) before every review, audit or test
+  you write. A finding or a test that needs an attacker it puts out of scope is
+  out of scope, not a blocker. If the file is missing, use the threat-model ADR,
+  then [SECURITY.md](SECURITY.md); if neither has a model, use the template's
+  baseline (in scope: honest mistakes, crashes and partial writes, bugs,
+  ordinary concurrency, untrusted input at documented boundaries; out of scope:
+  a deliberate attacker with local write access, a malicious maintainer) and
+  say so in your output.
+- Run `task setup` once, then `task ci` before you push. CI runs the same
   recipes.
 
 ## Rules
@@ -16,7 +24,7 @@ Instructions for coding agents working in this repository.
 - Open every PR as a draft. Give it a Conventional Commit title
   (`feat: …`, `fix(scope): …`): squash merges take the title as the commit
   subject, and release-please reads it.
-- `ci-gate / verdict` is the required check. Do not change job logic in
+- `ci-gate / verdict` and `pr-title / check` are the required checks. Do not change job logic in
   `.github/workflows/`; change parameters there, or the shared workflows in
   [sjors-agentic/ci-workflows](https://github.com/sjors-agentic/ci-workflows).
 - The files in `.config/ciwf/` and `.copier-answers.yml` come from
@@ -24,7 +32,7 @@ Instructions for coding agents working in this repository.
   Update them with `copier update --trust`, never by hand.
 - Pin every GitHub Action to a full commit SHA with a version comment.
 - Tests come in three tiers. Put a suite that a pull request cannot afford in
-  `just test-heavy`, not in `just test`. {{ 'A manual run of `ci.yml` runs it' if ctx.light else 'The `ci:heavy` label runs it on a pull\n  request' }}. See [docs/engineering.md](docs/engineering.md#test-tiers).
+  `task test-heavy`, not in `task test`. A manual run of `ci.yml` runs it. See [docs/engineering.md](docs/engineering.md#test-tiers).
 - `scripts/setup-repo.sh` tries to enable immutable releases; check the state
   before you rely on it. A published release's assets and tag are locked, so
   upload every asset to an unpublished release before you publish it. If a

@@ -185,6 +185,11 @@ docs_site:
   help: Publish a docs site on GitHub Pages?
   default: false
 
+containerfile:
+  type: bool
+  help: Add a hadolint baseline for Containerfiles?
+  default: false
+
 require_rc:
   type: bool
   help: >-
@@ -228,12 +233,12 @@ speckit_integration:
 ciwf_sha:
   type: str
   when: false
-  default: 51c40a2dbe3460dab1a023b5551ab0dbb2f9285b
+  default: 9f86604649a5cad272cb04a3dac973af9d42e1a5
 
 ciwf_version:
   type: str
   when: false
-  default: v1.9.1
+  default: v3.1.0
 
 _tasks:
   # A list runs without a shell, so no answer is parsed as shell syntax.
@@ -251,9 +256,9 @@ _tasks:
 
 _message_after_copy: |
   Next steps in {{ _copier_conf.dst_path }}:
-    just setup     # tools and git hooks
+    task setup     # tools and git hooks
     git add -A     # the hooks check tracked files
-    just ci        # hooks, checks and tests
+    task ci        # hooks, checks and tests
     git commit -m "chore: start from srobroek/repo-template"
     gh repo create {{ github_owner }}/{{ project_name }} \
       --{{ visibility }} --source . --push

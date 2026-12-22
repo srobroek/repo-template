@@ -17,11 +17,18 @@
 {%- set merge_queue = public and is_org -%}
 {#- The light profile (ci-workflows docs/test-tiers.md): private repositories only. -#}
 {%- set light = (not public) and profile == 'light' -%}
+{#- A private repository's routed jobs run where its repository variable CI_RUNNER
+    says, and on ubuntu-latest while it is unset (ci-workflows docs/plan.md#runners).
+    A public repository passes no runner: its jobs run on ubuntu-latest. -#}
+{%- set routed = not public -%}
 {#- User accounts have no organization secrets or variables, and private
     repositories on GitHub Free cannot read the organization's. -#}
 {%- set repo_level_secrets = (not is_org) or (not public) -%}
 {%- set copyleft = license in ['MPL-2.0', 'AGPL-3.0-only', 'GPL-3.0-only'] -%}
 {%- set repo = github_owner ~ '/' ~ project_name -%}
+{#- ci-workflows publishes the commit-msg hooks and ciwf-presets-drift, which passes a repository without a
+    manifest, from v3.0.0 on (presets/prek in ci-workflows). Its ciwf-header needs a manifest, so it is not rendered. -#}
+{%- set ciwf_hooks = (ciwf_version | replace('v', '')).split('.')[0] | int >= 3 -%}
 {#- The Go package name: the project name without dashes, never a keyword. -#}
 {%- set go_package = project_name | replace('-', '') -%}
 {%- if go_package in ['break', 'case', 'chan', 'const', 'continue', 'default', 'defer', 'else', 'fallthrough', 'for', 'func', 'go', 'goto', 'if', 'import', 'interface', 'map', 'package', 'range', 'return', 'select', 'struct', 'switch', 'type', 'var'] -%}
@@ -64,6 +71,10 @@ sjors-agentic/ci-workflows/actions/{{ name }}@{{ ciwf_sha }} # {{ ciwf_version }
     and the merge queue). Pull requests restore only, so an untrusted change
     never writes a cache entry that a later run restores. -#}
 {%- set save_expr = "github.ref == 'refs/heads/main' || github.event_name == 'merge_group'" -%}
+{#- The runs-on input of a shared workflow, from the repository variable CI_RUNNER (JSON). -#}
+{%- macro runs_on() -%}
+{% raw %}${{ vars.CI_RUNNER || '"ubuntu-latest"' }}{% endraw %}
+{%- endmacro -%}
 {#- A GitHub Actions expression: ex("a == b") renders ${{ a == b }}. -#}
 {%- macro ex(e) -%}
 {{ '${{ ' ~ e ~ ' }}' }}
