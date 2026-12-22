@@ -237,14 +237,27 @@ also installs the package managers of the other languages that have a
 lockfile, because `setup-ci` installs the project of every lockfile at the
 root. The Rust, Go, shell and Terraform jobs install no project.
 
-The Rust tests run with `cargo nextest` and `cargo test --doc`. No file sets a
-cargo target directory: each repository builds into its own `target/`.
+The Rust tests run with `cargo nextest` and `cargo test --doc`. A rendered
+`.config/nextest.toml` holds the `default` and `ci` profiles. Each has a
+`slow-timeout` and no retries. `ci` inherits `default` and mirrors the
+ci-workflows nextest preset. The rendered `Taskfile.yml` sets `NEXTEST_PROFILE`
+to `ci` when the `CI` variable is present, so the `ci` profile writes a JUnit
+report to `target/nextest/ci/junit.xml` (`[profile.ci.junit]` configures it).
+The report stays on the runner: ci-workflows v3.1.0 reads a `custom` runner's
+report only when given `junit-path`, and `test.yml` has no such input for the
+`custom` runner that calls `task test-rust`, so the CI test summary and the
+`junit-*` artifacts hold no Rust results. A runner that passes `--retries`
+could add merge queue retries. The pinned custom runner does not. Tests use `insta`
+for snapshots (`cargo insta review` blesses a change, see Local development).
+No file sets a cargo target directory: each repository builds into its own
+`target/`.
 
 A rendered Rust `Cargo.toml` sets `[profile.dev] debug = "line-tables-only"`.
-The `test` profile inherits it, which can shrink test binaries compared with
-full debug info. Backtraces keep file and line. To see locals in a debugger,
-set `CARGO_PROFILE_DEV_DEBUG=true` or override the profile in your own
-`.cargo/config.toml`.
+`[profile.dev.package."*"]` sets `debug = false`, so dependencies carry no
+debug info. The `test` profile inherits both, which can shrink test binaries
+compared with full debug info. Backtraces keep file and line. To see locals in
+a debugger, set `CARGO_PROFILE_DEV_DEBUG=true` or override the profile in your
+own `.cargo/config.toml`.
 
 GitHub keeps 10 GB of cache per repository. Past that limit it evicts the
 entries with the oldest last use. It also deletes any entry unused for 7
@@ -254,7 +267,9 @@ days.
 ### Local development
 
 - `mise.toml` installs `sccache` and `cargo-nextest` with Rust, and sets
-  `RUSTC_WRAPPER=sccache`.
+  `RUSTC_WRAPPER=sccache`. It also installs `cargo-insta` with the `cargo:`
+  backend, which builds it from source (the aqua package has no linux/arm64
+  build), so the first `mise install` takes longer.
 - `.cargo/config.toml` sets `net.retry` and no target directory.
 - `mise.toml` sets `UV_COMPILE_BYTECODE=1` for a Python project, so
   pytest starts faster.
@@ -332,6 +347,21 @@ settings.
 
 `.editorconfig`, `rustfmt.toml` and `deny.toml` cannot extend a base, so Copier
 syncs the whole file.
+
+## Update an existing repository
+
+`copier update --trust` changes the manifests but not the lockfiles, because
+the post-copy task writes lockfiles only on `copier copy`. When an update adds
+a dependency, the old lockfile is stale and CI fails until you refresh it.
+
+For Rust, the update that adds `insta` needs one step. Run `mise install`.
+Then run `mise exec -- cargo check --tests`, which adds the new entries to
+`Cargo.lock`. Commit the lockfile with the template update. Clippy and nextest
+run with `--locked`, so keep `--locked` in CI: it is what reports the stale
+lockfile.
+
+`tests/update.sh` covers the base sync with a shell project. No test updates a
+Rust project, so none covers `Cargo.lock`.
 
 ## Develop the template
 
