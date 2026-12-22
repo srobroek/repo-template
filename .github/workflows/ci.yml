@@ -8,13 +8,14 @@
 #
 # A pull request renders only the answer sets that its files can affect (.github/ci-lanes.yml):
 # one fixture renders its own set, the shared Jinja and Copier files render all seven, and an
-# unknown path runs everything. One job renders the selected sets one after another; the plan keeps
-# one lane per set, and the gate reads their OR as the job `generate`. Push, schedule, dispatch and the merge queue run everything.
+# unknown path runs everything. One job renders the selected sets in parallel; the plan keeps one lane
+# per set, and `gate-plan` folds those seven lanes into the job `generate` for the gate. Push,
+# schedule, dispatch and the merge queue run everything.
 #
 # The required check is ci-gate / verdict. This repository has no pr-title workflow; a rendered
 # repository has one (pr-title / check) and requires both checks. srobroek is a personal account:
 # no runner pool, hosted only.
-# `plan`, `lint` and `ci-gate` call the shared workflows. `generate` and `update` stay local:
+# `plan`, `lint` and `ci-gate` call the shared workflows. `generate`, `gate-plan` and `update` stay local:
 # they render this template with copier, which no shared block covers.
 #
 # Caches: runs on main (push, the weekly run, a manual run) save them; pull requests only
@@ -89,11 +90,11 @@ jobs:
       cache: true
       timeout-minutes: 10
 
-  # One job renders every answer set the plan selects, one after another, and runs each rendered
-  # repository's `task ci` (tests/generate.sh). The plan keeps one lane per set (`generate-rust` and so
-  # on), so a change renders only the sets it can affect. A failed set does not stop the next one, and
-  # the job fails at the end when any set failed. Caches: the runs on main save the entry; pull
-  # requests only restore it.
+  # One job renders every answer set the plan selects, in parallel, and runs each rendered repository's
+  # `task ci` (tests/generate.sh). The plan keeps one lane per set (`generate-rust` and so on), so a
+  # change renders only the sets it can affect. Each set runs as a background process with its own log;
+  # the job collects every exit status and fails when any set failed, naming the sets. Caches: the runs
+  # on main save the entry; pull requests only restore it.
   generate:
     needs: plan
     if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && (fromJSON(needs.plan.outputs.lanes)['generate-rust'] || fromJSON(needs.plan.outputs.lanes)['generate-python'] || fromJSON(needs.plan.outputs.lanes)['generate-ts'] || fromJSON(needs.plan.outputs.lanes)['generate-go'] || fromJSON(needs.plan.outputs.lanes)['generate-shell'] || fromJSON(needs.plan.outputs.lanes)['generate-terraform'] || fromJSON(needs.plan.outputs.lanes)['generate-everything']) }}
@@ -137,6 +138,7 @@ jobs:
             ~/.bun/install/cache
           key: gen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ hashFiles('tests/answers/*.yml', 'template/**/*Cargo.toml*', 'template/**/*pyproject.toml*', 'template/**/*package.json*', 'template/**/*go.mod*', 'template/infra/**') }}-${{ steps.week.outputs.week }}
           restore-keys: |
+            gen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ hashFiles('tests/answers/*.yml', 'template/**/*Cargo.toml*', 'template/**/*pyproject.toml*', 'template/**/*package.json*', 'template/**/*go.mod*', 'template/infra/**') }}-
             gen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-
             gen-${{ runner.os }}-${{ runner.arch }}-
       # A fixed path per set, so sccache's entries for the rendered crate hit on the next run.
@@ -145,26 +147,42 @@ jobs:
           LANES: ${{ needs.plan.outputs.lanes }}
         run: |
           set -uo pipefail
-          sets=$(jq -r 'to_entries[] | select((.key | startswith("generate-")) and .value == true) | .key | ltrimstr("generate-")' <<<"$LANES")
-          printf '### generate\n\n| answer set | result | seconds |\n| --- | --- | ---: |\n' >> "$GITHUB_STEP_SUMMARY"
-          failed=""
-          for answer in $sets; do
-            echo "::group::$answer"
-            start=$SECONDS
-            if task test SET="$answer" DEST="$RUNNER_TEMP/gen/$answer"; then
-              result=passed
-            else
-              result=FAILED
-              failed="$failed $answer"
-              echo "::error title=generate::answer set $answer failed"
-            fi
-            echo "::endgroup::"
-            echo "| $answer | $result | $((SECONDS - start)) |" >> "$GITHUB_STEP_SUMMARY"
-          done
+          sets=$(jq -r 'to_entries[] | select((.key | startswith("generate-")) and .value == true) | .key | ltrimstr("generate-")' <<<"$LANES") || exit 1
           if [ -z "$sets" ]; then
             echo "::error::no answer set selected: the plan has no generate-* lane set to true"
             exit 1
           fi
+          logs="$RUNNER_TEMP/generate-logs"
+          mkdir -p "$logs"
+          declare -A pids
+          for answer in $sets; do
+            (
+              start=$SECONDS
+              task test SET="$answer" DEST="$RUNNER_TEMP/gen/$answer"
+              status=$?
+              echo $((SECONDS - start)) > "$logs/$answer.seconds"
+              exit "$status"
+            ) > "$logs/$answer.log" 2>&1 &
+            pids[$answer]=$!
+          done
+          # Every set is waited for, whatever the others did; the status of each is kept.
+          failed=""
+          printf '### generate\n\n| answer set | result | seconds |\n| --- | --- | ---: |\n' >> "$GITHUB_STEP_SUMMARY"
+          for answer in $sets; do
+            wait "${pids[$answer]}"
+            status=$?
+            echo "::group::$answer (exit $status)"
+            cat "$logs/$answer.log"
+            echo "::endgroup::"
+            if [ "$status" -eq 0 ]; then
+              result=passed
+            else
+              result=FAILED
+              failed="$failed $answer"
+              echo "::error title=generate::answer set $answer failed (exit $status)"
+            fi
+            echo "| $answer | $result | $(cat "$logs/$answer.seconds" 2>/dev/null || echo '-') |" >> "$GITHUB_STEP_SUMMARY"
+          done
           if [ -n "$failed" ]; then
             echo "answer sets failed:$failed"
             exit 1
@@ -220,14 +238,38 @@ jobs:
           path: ~/.cache/uv
           key: ${{ steps.uv.outputs.cache-primary-key }}
 
-  # The required check: fails on a draft and unless every selected job passed.
+  # The plan the gate reads: the planner's lanes with the seven render lanes (`generate-<set>`) folded
+  # into the one job `generate`, and every other key passed through unchanged. The gate compares the plan
+  # keys with the jobs it needs, so a lane that no job answers (a new lane, say) still fails the gate.
+  gate-plan:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      plan: ${{ steps.fold.outputs.plan }}
+    steps:
+      - id: fold
+        env:
+          LANES: ${{ needs.plan.outputs.lanes }}
+        run: |
+          set -euo pipefail
+          plan=$(jq -ce '
+            ["generate-rust", "generate-python", "generate-ts", "generate-go", "generate-shell", "generate-terraform", "generate-everything"] as $renders
+            | with_entries(select(.key as $k | $renders | index($k) | not))
+              + {generate: ([.[$renders[]]] | any(. == true))}' <<<"$LANES")
+          echo "plan=$plan" | tee -a "$GITHUB_OUTPUT"
+
+  # The required check: fails on a draft and unless every selected job passed. `gate-plan` is advisory:
+  # it is the plan's source, and a failed one leaves the gate with no plan, which fails it.
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, lint, lint-all, generate, update]
+    needs: [plan, gate-plan, lint, lint-all, generate, update]
     permissions: {}
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     with:
       needs: ${{ toJSON(needs) }}
-      # The plan has one lane per answer set; the gate reads them as the one job `generate`.
-      plan: ${{ format('{{"lint":{0},"lint-all":{1},"update":{2},"generate":{3}}}', fromJSON(needs.plan.outputs.lanes || '{}').lint, fromJSON(needs.plan.outputs.lanes || '{}')['lint-all'], fromJSON(needs.plan.outputs.lanes || '{}').update, fromJSON(needs.plan.outputs.lanes || '{}')['generate-rust'] || fromJSON(needs.plan.outputs.lanes || '{}')['generate-python'] || fromJSON(needs.plan.outputs.lanes || '{}')['generate-ts'] || fromJSON(needs.plan.outputs.lanes || '{}')['generate-go'] || fromJSON(needs.plan.outputs.lanes || '{}')['generate-shell'] || fromJSON(needs.plan.outputs.lanes || '{}')['generate-terraform'] || fromJSON(needs.plan.outputs.lanes || '{}')['generate-everything']) }}
+      plan: ${{ needs.gate-plan.outputs.plan }}
       planner: plan
+      advisory: gate-plan

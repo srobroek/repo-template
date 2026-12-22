@@ -419,7 +419,7 @@ language. The `shell` set also renders once with a ci-workflows pin before v3.0.
 to check that the ciwf hooks are left out there.
 
 On a pull request, `.github/ci-lanes.yml` (the shared `plan.yml`) selects the
-answer sets to render. The `generate` job renders them one after another:
+answer sets to render. The `generate` job renders them in parallel:
 
 - a change to one of the seven known fixtures (`tests/answers/<set>.yml`,
   `tests/expect/<set>.txt`) renders that set, and `update` also runs for

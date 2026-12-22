@@ -1,6 +1,6 @@
 # Lanes for the shared plan job (sjors-agentic/ci-workflows, docs/plan.md). A lane name is a job id
 # in ci.yml, except the seven generate-<set> lanes: the one job `generate` renders the sets whose lane
-# is selected, and the gate reads their OR (ci.yml).
+# is selected, and `gate-plan` folds the seven lanes into that job for the gate (ci.yml).
 # Every job runs on ubuntu-latest: srobroek is a personal account with no runner pool.
 #
 # A pull request renders only the answer sets it can affect. A path that is on no list below is an
