@@ -159,6 +159,25 @@ jobs:
           # ("failed to clone repository ... exited with 128"). Each set gets its own XDG_CACHE_HOME, which links
           # every other cache directory (uv, prek, sccache, go-build, golangci-lint) to the shared one.
           mkdir -p "$HOME/.cache/uv" "$HOME/.cache/prek" "$HOME/.cache/sccache" "$HOME/.cache/go-build" "$HOME/.cache/golangci-lint"
+          # `mise install` into the shared ~/.local/share/mise collides when two sets install one tool at once
+          # ("failed to extract tar", "No such file or directory"). A mise shim in front of PATH installs the tools
+          # of the working directory under a lock before `mise install`, `exec` and `x`; every other command, and
+          # the commands that `exec` runs, are not locked.
+          shim="$RUNNER_TEMP/mise-shim"
+          mkdir -p "$shim"
+          real_mise=$(command -v mise)
+          cat > "$shim/mise" <<SHIM
+          #!/usr/bin/env bash
+          case "\${1:-}" in
+            install | i)
+              exec flock "$shim/lock" "$real_mise" "\$@" ;;
+            exec | x)
+              flock "$shim/lock" "$real_mise" install --quiet || true
+              exec "$real_mise" "\$@" ;;
+          esac
+          exec "$real_mise" "\$@"
+          SHIM
+          chmod +x "$shim/mise"
           declare -A pids
           for answer in $sets; do
             xdg="$RUNNER_TEMP/xdg/$answer"
@@ -167,7 +186,7 @@ jobs:
               [ "$(basename "$shared")" = task ] || ln -sfn "$shared" "$xdg/$(basename "$shared")"
             done
             (
-              export XDG_CACHE_HOME="$xdg"
+              export XDG_CACHE_HOME="$xdg" PATH="$shim:$PATH"
               start=$SECONDS
               task test SET="$answer" DEST="$RUNNER_TEMP/gen/$answer"
               status=$?
