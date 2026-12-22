@@ -1,0 +1,16 @@
+// Mirrors presets/vitest/vitest.junit.ts of srobroek/ci-workflows, which is not released yet.
+// Once the preset ships, `copier update` adds .config/ciwf/vitest.junit.ts. Then merge it here
+// with mergeConfig and drop this copy.
+//
+// actions/test passes its own --reporter and --retry flags, and they win over this file.
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  test: {
+    reporters: process.env.CI ? ["default", "junit"] : ["default"],
+    outputFile: { junit: "junit.xml" },
+    // A retry hides a flake from the author, so it runs in the merge queue only.
+    retry: process.env.CI_EVENT === "merge_group" ? 2 : 0,
+    coverage: { provider: "v8" },
+  },
+});
