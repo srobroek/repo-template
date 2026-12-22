@@ -32,7 +32,7 @@
 # `classify` runs before any job sees a secret. `heavy` is the heavy test tier
 # (heavy.yml): publish waits for it, and rc-gate certifies the candidate only
 # when `heavy / heavy-gate` and `release / gate staged` passed. The assets come
-# from `just dist` and are listed in .github/release-assets/{{ project_name }}.txt.
+# from `task dist` and are listed in .github/release-assets/{{ project_name }}.txt.
 # The release App stages and publishes the prerelease (vars.RELEASE_APP_CLIENT_ID,
 # secrets.RELEASE_APP_PRIVATE_KEY, vars.RELEASE_APP_BOT_LOGIN).
 name: release
@@ -92,9 +92,6 @@ jobs:
     with:
       lanes: '{{ ctx.heavy_lanes }}'
       contracts: none
-      blacksmith-enabled: {% raw %}${{ vars.BLACKSMITH_ENABLED }}{% endraw %}
-    secrets:
-      RUNNER_SELECT_APP_KEY: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
 
   # A nested call, so GitHub names the gate job `heavy / heavy-gate`, the
   # families file's heavy.job.
@@ -103,8 +100,10 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/heavy.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+{%- if ctx.routed %}
     with:
-      runs-on: {% raw %}${{ needs.plan.outputs.runs-on-heavy }}{% endraw %}
+      runs-on: {{ ctx.runs_on() }}
+{%- endif %}
 
   dist:
     needs: provenance
@@ -116,17 +115,17 @@ jobs:
 {{- checkout() }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: just
+          install_args: task
           # A release run builds what it publishes, so it reads no cache.
           cache: false
       - name: version-stamp
         uses: {{ ctx.action('version-stamp') }}
         with:
           version: {% raw %}${{ needs.provenance.outputs.stamp-version }}{% endraw %}
-      - name: just dist
+      - name: task dist
         env:
           VERSION: {% raw %}${{ needs.provenance.outputs.stamp-version }}{% endraw %}
-        run: just dist "$VERSION"
+        run: task dist VERSION="$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: final-source-any

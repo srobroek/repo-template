@@ -1,4 +1,4 @@
-# cargo-nextest profiles. `just test-rust` selects `ci` when the CI variable is
+# cargo-nextest profiles. `task test-rust` selects `ci` when the CI variable is
 # set, and `default` otherwise. `ci` inherits `default`. It mirrors the
 # ci-workflows nextest preset (presets/nextest/nextest.toml); keep the two in
 # step.

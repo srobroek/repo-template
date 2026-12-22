@@ -1,0 +1,67 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+# Entry points for people and CI. CI calls these tasks, so a green `task ci`
+# on a laptop means a green CI run. The shared tasks come from
+# sjors-agentic/ci-workflows, pinned to a release tag; `.taskrc.yml` trusts
+# github.com for them. This file holds what is repository-specific.
+# https://github.com/sjors-agentic/ci-workflows/blob/{{ ciwf_version }}/docs/taskfiles.md
+version: '3.55'
+
+vars:
+  # `check` and `test` run check-<lang> and test-<lang> for each word.
+  LANGS: {{ ctx.test_languages | join(' ') | tojson }}
+{%- if ctx.terraform %}
+  TF: {{ ctx.tf }}
+{%- endif %}
+
+{%- if ctx.rust %}
+
+env:
+  # nextest reads NEXTEST_PROFILE: the shared test-rust task runs the `ci` profile (a JUnit report)
+  # in CI, and `default` on a laptop. See .config/nextest.toml.
+  NEXTEST_PROFILE: '{% raw %}{{if .CI}}ci{{else}}default{{end}}{% endraw %}'
+{%- endif %}
+
+includes:
+  ci:
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref={{ ciwf_version }}
+    flatten: true
+    # Replaced below.
+    excludes: [test-heavy]
+{%- for l in ctx.test_languages %}
+  {{ l }}:
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/{{ 'ts-bun' if l == 'ts' and ctx.bun else l }}.yml?ref={{ ciwf_version }}
+    flatten: true
+{%- endfor %}
+{%- if docs_site %}
+  docs:
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/docs.yml?ref={{ ciwf_version }}
+    flatten: true
+{%- endif %}
+
+tasks:
+  default:
+    desc: List the tasks.
+    silent: true
+    cmds:
+      - task --list
+
+  hooks:
+    desc: "Install the git hooks: pre-commit for the files, commit-msg for the message."
+    cmds:
+      - prek install --hook-type pre-commit --hook-type commit-msg
+
+  test-heavy:
+    desc: The heavy test tier, T3. Put the commands of the heavy suites here.
+    cmds:
+      - echo "no heavy suites yet"
+{%- if require_rc %}
+
+  dist:
+    desc: "Build the release assets into dist/ for a release candidate: task dist VERSION=1.2.3."
+    requires:
+      vars: [VERSION]
+    cmds:
+      - mkdir -p dist
+      - |
+        git ls-files -z | tar --null --transform "s,^,{{ project_name }}-{% raw %}{{.VERSION}}{% endraw %}/," -czf "dist/{{ project_name }}-{% raw %}{{.VERSION}}{% endraw %}.tar.gz" -T -
+{%- endif %}
