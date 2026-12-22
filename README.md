@@ -419,7 +419,7 @@ language. The `shell` set also renders once with a ci-workflows pin before v3.0.
 to check that the ciwf hooks are left out there.
 
 On a pull request, `.github/ci-lanes.yml` (the shared `plan.yml`) selects the
-answer sets to render, one job each (`render.yml`):
+answer sets to render. The `generate` job renders them one after another:
 
 - a change to one of the seven known fixtures (`tests/answers/<set>.yml`,
   `tests/expect/<set>.txt`) renders that set, and `update` also runs for
@@ -444,14 +444,14 @@ A release PR that changes only the root `CHANGELOG.md` and
 
 Push, the weekly run, a manual run and the merge queue run every lane.
 
-The CI of this repository keeps one cache entry per answer set. The entry
-holds what the rendered repository downloads:
+The CI of this repository keeps one cache entry for all the answer sets. The entry
+holds what the rendered repositories download:
 
 - its mise tools and the Rust toolchain
 - the hook environments
 - the uv, cargo, sccache, Go, pnpm and bun caches
 
 Runs on `main` save an entry at most once per week and set of tool pins,
-hook pins and manifests. Pull requests restore it. The `render.yml`
-job renders into a fixed path, so sccache finds the entries of the rendered
+hook pins and manifests. Pull requests restore it. The `generate`
+job renders each set into a fixed path, so sccache finds the entries of the rendered
 crate.
