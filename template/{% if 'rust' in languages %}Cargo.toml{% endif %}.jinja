@@ -11,10 +11,21 @@ publish = false
 
 [dependencies]
 
+[dev-dependencies]
+# Snapshot tests: cargo insta review blesses a change (docs/engineering.md).
+insta = "1.49.0"
+# For a crate with a command-line binary, also add (and see docs/engineering.md):
+# snapbox = "1.2.2"
+# trycmd = "1.2.1"
+
 # Line tables keep file:line in backtraces and panics, and can shrink test
 # binaries compared with full debug info. For locals in a debugger, set CARGO_PROFILE_DEV_DEBUG=true.
 [profile.dev]
 debug = "line-tables-only"
+
+# Dependencies carry no debug info at all: smaller binaries and faster links.
+[profile.dev.package."*"]
+debug = false
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -10,8 +10,9 @@ pub fn greeting(name: &str) -> String {
 mod tests {
     use super::greeting;
 
+    // An inline snapshot. After an intended change, run `cargo insta review`.
     #[test]
     fn greets_by_name() {
-        assert_eq!(greeting("world"), "Hello, world!");
+        insta::assert_snapshot!(greeting("world"), @"Hello, world!");
     }
 }
