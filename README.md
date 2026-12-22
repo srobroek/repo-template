@@ -74,6 +74,7 @@ and prints the command to run later.
 | `license` | Apache-2.0, MIT, MPL-2.0, AGPL-3.0-only, GPL-3.0-only | Apache-2.0 |
 | `profile` | light, standard. Asked for private repositories only; the light profile suits GitHub Free (see [The light profile](#the-light-profile)) | light for a user account, standard for an organization |
 | `stages` | fast jobs first, slow jobs only when the fast stage passes (see [Stages](#stages)) | no |
+| `hygiene` | `off`, `report` or `gate`: a `hygiene` job (dead code, unused dependencies, duplication, complexity: [hygiene.md](https://github.com/sjors-agentic/ci-workflows/blob/v3.1.0/docs/hygiene.md)) in `ci.yml` and `nightly.yml`. `report` fails on nothing. `gate` enforces `shear`, `vulture`, `deptry` and `knip` for the languages present and adds the job to the `ci-gate` needs. `deadcode` stays off, because it flags a library's exported functions | report |
 | `docs_site` | a MkDocs site on GitHub Pages | no |
 | `containerfile` | a hadolint baseline: `.hadolint.yaml` and the hook. It renders no Containerfile | no |
 | `require_rc` | release candidates gate every release; the heavy tier runs in the candidate's run, not on the release PR | no (public repositories only) |

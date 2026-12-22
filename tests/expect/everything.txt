@@ -64,3 +64,8 @@ has:.github/workflows/pr-title.yml:merge_group:
 has:.github/workflows/pr-title.yml:format('title-pr-{0}', github.event.pull_request.number)
 +"context": "pr-title / check"
 ci-CI_RUNNER
+# Hygiene (gate): the job in CI and nightly enforces the checks of the languages, and ci-gate waits for it.
+ci+/hygiene.yml@
+ci+enforce: shear vulture deptry knip
+has:.github/workflows/nightly.yml:/hygiene.yml@
+has:.github/workflows/nightly.yml:enforce: shear vulture deptry knip

@@ -36,7 +36,7 @@
 {%- endif -%}
 {#- The CodeQL languages; the other shared workflows detect languages from
     the files present. -#}
-{%- set ns = namespace(codeql=['actions'], tests=[]) -%}
+{%- set ns = namespace(codeql=['actions'], tests=[], enforce=[]) -%}
 {%- if rust -%}{%- set ns.codeql = ns.codeql + ['rust'] -%}{%- endif -%}
 {%- if python -%}{%- set ns.codeql = ns.codeql + ['python'] -%}{%- endif -%}
 {%- if ts -%}{%- set ns.codeql = ns.codeql + ['javascript-typescript'] -%}{%- endif -%}
@@ -44,6 +44,14 @@
 {%- for l in ['rust', 'python', 'ts', 'go', 'shell', 'terraform'] if l in languages -%}
 {%- set ns.tests = ns.tests + [l] -%}
 {%- endfor -%}
+{#- The hygiene checks that gate lists in `enforce` (ci-workflows docs/hygiene.md). deadcode is left
+    out: it flags every exported function of a library. jscpd and lizard never fail. -#}
+{%- if hygiene == 'gate' -%}
+{%- if rust -%}{%- set ns.enforce = ns.enforce + ['shear'] -%}{%- endif -%}
+{%- if python -%}{%- set ns.enforce = ns.enforce + ['vulture', 'deptry'] -%}{%- endif -%}
+{%- if ts -%}{%- set ns.enforce = ns.enforce + ['knip'] -%}{%- endif -%}
+{%- endif -%}
+{%- set hygiene_enforce = ns.enforce | join(' ') -%}
 {%- set codeql_languages = ns.codeql | tojson -%}
 {%- set test_languages = ns.tests -%}
 {#- release-please: the strategy that owns the lockfile-bearing manifest. -#}

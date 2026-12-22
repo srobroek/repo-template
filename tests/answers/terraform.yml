@@ -13,3 +13,4 @@ license: AGPL-3.0-only
 docs_site: false
 beads: embedded
 speckit: false
+hygiene: "off"

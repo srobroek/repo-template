@@ -162,6 +162,21 @@ stages:
     to it
   default: false
 
+hygiene:
+  type: str
+  help: >-
+    Dead code, unused dependencies, duplication and complexity
+    (ci-workflows docs/hygiene.md)? off adds no job. report adds a hygiene job
+    to ci.yml and nightly.yml that fails on nothing, because no check is
+    enforced. gate also enforces the checks that suit the languages (shear,
+    vulture, deptry, knip) and adds the job to the ci-gate needs. jscpd and
+    lizard only report
+  choices:
+    - "off"
+    - report
+    - gate
+  default: report
+
 docs_site:
   type: bool
   help: Publish a docs site on GitHub Pages?

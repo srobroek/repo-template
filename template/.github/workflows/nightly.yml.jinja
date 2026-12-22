@@ -89,6 +89,22 @@ jobs:
     uses: {{ ctx.uses('secrets-scan') }}
     with:
       sarif: {{ 'true' if ctx.public else 'false' }}
+{%- if hygiene != 'off' %}
+
+  hygiene:
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('hygiene') }}
+    with:
+      mode: full
+      cache: true
+{%- if ctx.hygiene_enforce %}
+      enforce: {{ ctx.hygiene_enforce }}
+{%- endif %}
+{%- if ctx.routed %}
+      runs-on: {{ ctx.runs_on() }}
+{%- endif %}
+{%- endif %}
 {%- if ctx.public %}
 
   codeql:

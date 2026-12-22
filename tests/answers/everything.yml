@@ -22,3 +22,4 @@ require_rc: true
 beads: embedded
 speckit: true
 speckit_integration: claude
+hygiene: gate

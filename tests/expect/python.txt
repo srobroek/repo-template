@@ -57,6 +57,11 @@ has:.github/workflows/pr-title.yml:merge_group:
 has:.github/workflows/pr-title.yml:format('title-pr-{0}', github.event.pull_request.number)
 route:lint
 route:supply-chain
+route:hygiene
 route:test-python
 route:heavy
 ci+      runs-on: ${{ vars.CI_RUNNER || '"ubuntu-latest"' }}
+# Hygiene (report): the job in CI and nightly, no enforced check.
+ci+/hygiene.yml@
+ci-enforce:
+has:.github/workflows/nightly.yml:/hygiene.yml@
