@@ -252,6 +252,14 @@ if [ -f .hadolint.yaml ]; then
   rm Containerfile
 fi
 
+if [ -f Cargo.toml ]; then
+  log "CI selects the nextest ci profile, which writes a JUnit report"
+  mise exec -- cargo insta --version
+  rm -f target/nextest/ci/junit.xml
+  CI=true mise exec -- task test-rust
+  grep -q '<testsuites' target/nextest/ci/junit.xml || fail "CI=true task test-rust wrote no JUnit report"
+fi
+
 log "gitleaks-staged blocks a staged secret"
 # A GitHub token shape with random characters, built at run time so that this
 # file holds no secret-like string.

@@ -14,3 +14,9 @@
 [net]
 # Retry a failed download (crates.io, git) instead of failing the build.
 retry = 5
+
+[env]
+# insta finds the workspace by running `cargo metadata` unless this is set,
+# which adds a subprocess to the first snapshot assertion of every test binary.
+# `relative` resolves "." against the directory that holds `.cargo/`.
+INSTA_WORKSPACE_ROOT = { value = ".", relative = true }
