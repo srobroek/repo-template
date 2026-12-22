@@ -49,7 +49,8 @@ has:.github/workflows/pr-title.yml:merge_group:
 has:.github/workflows/pr-title.yml:format('title-pr-{0}', github.event.pull_request.number)
 +"context": "pr-title / check"
 ci-CI_RUNNER
-# Hygiene (report): the job in CI and nightly, no enforced check.
+# Hygiene (gate, pnpm): knip is enforced.
 ci+/hygiene.yml@
-ci-enforce:
+ci+enforce: knip
 has:.github/workflows/nightly.yml:/hygiene.yml@
+has:.github/workflows/nightly.yml:enforce: knip

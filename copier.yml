@@ -169,8 +169,10 @@ hygiene:
     (ci-workflows docs/hygiene.md)? off adds no job. report adds a hygiene job
     to ci.yml and nightly.yml that fails on nothing, because no check is
     enforced. gate also enforces the checks that suit the languages (shear,
-    vulture, deptry, knip) and adds the job to the ci-gate needs. jscpd and
-    lizard only report
+    vulture, deptry, knip with pnpm; Bun is not provisioned by the shared
+    workflow, so knip only reports there) and adds the job to the ci-gate
+    needs. jscpd and lizard only report. A fork pull request skips knip and
+    deptry
   choices:
     - "off"
     - report

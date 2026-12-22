@@ -12,3 +12,4 @@ license: Apache-2.0
 docs_site: false
 beads: embedded
 speckit: false
+hygiene: gate

@@ -65,7 +65,9 @@ has:.github/workflows/pr-title.yml:format('title-pr-{0}', github.event.pull_requ
 +"context": "pr-title / check"
 ci-CI_RUNNER
 # Hygiene (gate): the job in CI and nightly enforces the checks of the languages, and ci-gate waits for it.
+# knip is not enforced here: this set uses Bun, which the shared workflow does not install.
 ci+/hygiene.yml@
-ci+enforce: shear vulture deptry knip
+ci+enforce: shear vulture deptry
+ci-knip
 has:.github/workflows/nightly.yml:/hygiene.yml@
-has:.github/workflows/nightly.yml:enforce: shear vulture deptry knip
+has:.github/workflows/nightly.yml:enforce: shear vulture deptry
