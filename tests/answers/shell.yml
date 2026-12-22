@@ -10,3 +10,5 @@ license: MPL-2.0
 docs_site: false
 beads: embedded
 speckit: false
+# gate with no language that has an enforced check: the job still gates, and enforces nothing.
+hygiene: gate

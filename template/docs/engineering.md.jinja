@@ -172,6 +172,17 @@ stale lock fails the install.
   public repositories
   ([runners](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/plan.md#runners)).
 {%- endif %}
+{%- if hygiene != 'off' %}
+- `hygiene` (`ci.yml`, and `nightly.yml` on a whole-repository run): dead code, unused dependencies, duplication and complexity
+  ([hygiene.md](https://github.com/sjors-agentic/ci-workflows/blob/{{ ciwf_version }}/docs/hygiene.md)).
+{%- if hygiene == 'gate' %}
+  `ci-gate` waits for it. {{ ('It fails on ' ~ ctx.hygiene_enforce ~ ' findings (`enforce` in both files); `jscpd` and `lizard` only report.') if ctx.hygiene_enforce else 'No language here has an enforced check, so it only reports.' }}{{ ' `knip` only reports here: the shared workflow installs no Bun, and it runs `bun install` before `knip`.' if ctx.bun else '' }}{%- if ctx.public %}
+  A pull request from a fork skips `knip` and `deptry`, and a skipped check does not fail the verdict.{{ ' The merge queue runs the job again on the merge group.' if ctx.merge_queue else ' This repository has no merge queue to run them again before merge, so review a fork change for unused code and dependencies yourself.' }}
+{%- endif %}
+{%- else %}
+  It reports and fails on nothing, because no check is enforced, and `ci-gate` does not wait for it. To gate it, answer `hygiene` as `gate` in `copier update`.
+{%- endif %}
+{%- endif %}
 - `nightly.yml`: the full supply-chain audit, the security scan and the
   history secret scan{{ ', plus CodeQL and the SARIF upload' if ctx.public else '' }}{{ ', every Monday' if ctx.light else '' }}.{{ '' if ctx.light else ' Its `since`, `plan` and `heavy` jobs run the heavy\n  tier on a night with new commits; the audits never wait for them.' }}
 - `heavy.yml`: the heavy test tier, called by `ci.yml`{{ '' if ctx.light else ', `nightly.yml`' }}{{ ' and `release.yml`' if require_rc else '' }}.
