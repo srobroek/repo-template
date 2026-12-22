@@ -6,3 +6,7 @@
 task = "3.55.0"
 prek = "0.6.1"
 uv = "0.13.17"
+# The update test checks the TypeScript lockfile of both package managers
+# (tests/update.sh). The versions match template/mise.toml.jinja.
+pnpm = "10.34.10"
+bun = "1.4.5"

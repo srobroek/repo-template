@@ -44,4 +44,4 @@ ci+heavy-label: ""
 has:.github/workflows/pr-title.yml:merge_group:
 has:.github/workflows/pr-title.yml:format('title-pr-{0}', github.event.pull_request.number)
 ci-CI_RUNNER
-has:mise.toml:GOFLAGS = "-shuffle=on"
+has:.github/workflows/ci.yml:args: -shuffle=on

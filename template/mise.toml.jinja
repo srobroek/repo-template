@@ -46,7 +46,7 @@ opentofu = "1.13.12"
 {%- if iac_tool == 'terraform' and ctx.terraform %}
 terraform = "1.17.3"
 {%- endif %}
-{%- if ctx.rust or ctx.python or ctx.go %}
+{%- if ctx.rust or ctx.python %}
 
 [env]
 {%- endif %}
@@ -58,8 +58,4 @@ RUSTC_WRAPPER = "sccache"
 {%- if ctx.python %}
 # uv compiles bytecode at install time, so pytest starts faster.
 UV_COMPILE_BYTECODE = "1"
-{%- endif %}
-{%- if ctx.go %}
-# Random test order, so order dependence shows up. `go test` reads -shuffle from GOFLAGS.
-GOFLAGS = "-shuffle=on"
 {%- endif %}

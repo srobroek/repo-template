@@ -263,6 +263,13 @@ days.
   `python-downloads = "manual"`, so uv uses the Python that mise installs.
 - `task ts-install` runs `pnpm install --frozen-lockfile --prefer-offline`.
   `tsconfig.json` writes incremental build info to `node_modules/.cache/tsc/`.
+- `copier update` changes `package.json` but never the lockfile (the post-copy
+  task writes lockfiles on `copier copy` only), and `ts-install` uses
+  `--frozen-lockfile`. When an update adds a dependency (`fast-check`,
+  `@fast-check/vitest`), CI fails until the project refreshes its lock: run
+  `pnpm install --lockfile-only` (pnpm) or `bun install --lockfile-only`
+  (Bun), and commit the lockfile with the update. `tests/update.sh` covers this
+  update path for both package managers.
 
 ## Repository settings
 

@@ -309,6 +309,9 @@ jobs:
       setup: '{"tools": "{{ tl.v | join(' ') }}", "cache-save": "trusted"}'
 {%- elif l == 'go' %}
       runner: go
+      # Random test order, so order dependence shows up. The flag goes to `go test` and
+      # leaves the developer's GOFLAGS alone. Locally: `go test -shuffle=on ./...`.
+      args: -shuffle=on
       setup: '{"tools": "go", "install": "none", "cache-save": "trusted"}'
 {%- elif l == 'shell' %}
       # The shell and Terraform tests have no native runner: the recipe is the contract.
