@@ -23,6 +23,9 @@ rust = { version = "1.100.1", components = "rustfmt,clippy", profile = "minimal"
 # sccache caches compiler output across checkouts and repositories (RUSTC_WRAPPER below).
 sccache = "0.21.0"
 cargo-nextest = "0.9.154"
+# cargo-insta review blesses snapshot changes. The cargo backend builds it from source,
+# because the aqua package has no linux/arm64 build.
+"cargo:cargo-insta" = "1.49.0"
 {%- endif %}
 {%- if ctx.python %}
 python = "3.14.11"
