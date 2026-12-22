@@ -1,99 +1,19 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": [
-    "Onboarding config for the Mend Renovate app.",
-    "Not final: ci-workflows v1 is not tagged yet, so there is no shared preset to extend. When v1 is tagged, this file switches to the shared preset, github>sjors-agentic/ci-workflows//renovate/default.",
     "tests/expect holds the golden output of the Copier template, so Renovate skips it: a bump there would fail the golden test."
   ],
-  "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
-  ],
-  "timezone": "Asia/Dubai",
-  "schedule": [
-    "before 6am on Monday"
-  ],
-  "ignorePaths": [
-    "tests/expect/**",
-    "**/node_modules/**",
-    "**/vendor/**"
-  ],
+  "extends": ["github>sjors-agentic/ci-workflows//renovate/default"],
+  "ignorePaths": ["**/node_modules/**", "**/vendor/**", "**/.venv/**", "**/third_party/**", ".specify/**", "tests/expect/**"],
   "customManagers": [
     {
       "customType": "regex",
       "description": "The sjors-agentic/ci-workflows commit and tag that rendered repositories pin (ciwf_sha and ciwf_version in copier.yml)",
-      "managerFilePatterns": [
-        "/^copier\\.yml$/"
-      ],
-      "matchStrings": [
-        "ciwf_sha:\\n(?:[^\\n]*\\n)*?\\s+default: (?<currentDigest>[0-9a-f]{40})\\n(?:[^\\n]*\\n)*?ciwf_version:\\n(?:[^\\n]*\\n)*?\\s+default: (?<currentValue>v[\\w.\\-]+)"
-      ],
+      "managerFilePatterns": ["/^copier\\.yml$/"],
+      "matchStrings": ["ciwf_sha:\\n(?:[^\\n]*\\n)*?\\s+default: (?<currentDigest>[0-9a-f]{40})\\n(?:[^\\n]*\\n)*?ciwf_version:\\n(?:[^\\n]*\\n)*?\\s+default: (?<currentValue>v[\\w.\\-]+)"],
       "depNameTemplate": "sjors-agentic/ci-workflows",
       "datasourceTemplate": "github-tags",
       "versioningTemplate": "semver"
-    }
-  ],
-  "dependencyDashboard": {
-    "enabled": true
-  },
-  "prConcurrentLimit": 5,
-  "prHourlyLimit": 2,
-  "automergeType": "pr",
-  "platformAutomerge": false,
-  "internalChecksFilter": "strict",
-  "minimumReleaseAge": "3 days",
-  "rangeStrategy": "update-lockfile",
-  "labels": [
-    "dependencies"
-  ],
-  "vulnerabilityAlerts": {
-    "labels": [
-      "security"
-    ],
-    "minimumReleaseAge": null
-  },
-  "lockFileMaintenance": {
-    "enabled": true,
-    "schedule": [
-      "before 6am on the first day of the month"
-    ],
-    "automerge": true,
-    "minimumReleaseAge": null
-  },
-  "packageRules": [
-    {
-      "description": "GitHub Actions minor, patch, digest and pin updates in one PR",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pin",
-        "pinDigest"
-      ],
-      "groupName": "github actions"
-    },
-    {
-      "description": "Automerge digest and pin updates once CI passes",
-      "matchUpdateTypes": [
-        "digest",
-        "pin",
-        "pinDigest"
-      ],
-      "automerge": true
-    },
-    {
-      "description": "Major updates wait for approval on the Dependency Dashboard, then open their own PR and carry a label",
-      "matchUpdateTypes": [
-        "major"
-      ],
-      "labels": [
-        "dependencies",
-        "major"
-      ],
-      "dependencyDashboardApproval": true
     }
   ]
 }
