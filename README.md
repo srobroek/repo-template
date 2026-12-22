@@ -266,7 +266,7 @@ days.
   a project made before them defaults the answer to no**: it adds no
   dependencies, settings or sample tests, while answer-derived values such as
   the package path in `pyproject.toml` still update. To adopt them, answer yes
-  (`copier update --data python_test_defaults=true`), then run `uv lock` and
+  (`copier update --trust --data python_test_defaults=true`), then run `uv lock` and
   commit `uv.lock`. An ordinary `_tasks` entry cannot refresh `uv.lock`
   safely: copier runs it before it re-applies the project's own edits. The
   defaults:

@@ -9,7 +9,9 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=lib.sh
 source "$root/tests/lib.sh"
-scratch=$(mktemp -d)
+# A physical path: the question that reads the answers file (_external_data) refuses a
+# destination that it reaches through a symlink (macOS /var is /private/var).
+scratch=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$scratch"' EXIT
 
 fail() {
@@ -19,8 +21,7 @@ fail() {
 n=0
 render() {
   n=$((n + 1))
-  # --trust: the python_test_defaults question reads the answers file (_external_data).
-  copier copy --trust --defaults --skip-tasks --vcs-ref HEAD --quiet \
+  copier copy --defaults --skip-tasks --vcs-ref HEAD --quiet \
     --data project_name=demo "$@" "$root" "$scratch/r$n" >"$scratch/r$n.log" 2>&1
 }
 refuses() {
@@ -45,6 +46,10 @@ render --data visibility=private --data require_rc=false || fail "a private rend
 
 render --data project_name=range --data 'languages=["go"]' || fail "the Go render failed"
 grep -qx 'package rangepkg' "$scratch/r$n/greeting.go" || fail "a Go keyword became the package name"
+
+render --data project_name=pyproj --data 'languages=["python"]' || fail "the Python render failed"
+grep -qx 'python_test_defaults: true' "$scratch/r$n/.copier-answers.yml" || fail "a fresh Python copy did not record python_test_defaults: true"
+grep -qF 'pytest-xdist' "$scratch/r$n/pyproject.toml" || fail "a fresh Python copy has no test defaults"
 
 # The post-copy task with git but neither mise nor cargo on PATH.
 mkdir "$scratch/task"
