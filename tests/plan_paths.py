@@ -25,7 +25,8 @@ DOCS = "docs"
 # it, and every test job when it does not.
 CASES = {
     "mise.toml": ALL,
-    "justfile": ALL,
+    "Taskfile.yml": ALL,
+    ".taskrc.yml": ALL,
     ".github/workflows/ci.yml": ALL,
     "README.md": NONE,
     "SECURITY.md": NONE,

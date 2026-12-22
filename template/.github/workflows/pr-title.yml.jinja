@@ -2,20 +2,28 @@
 {{ ctx.header }}
 ---
 # Squash merges take the PR title as the commit subject, and release-please
-# reads those subjects, so the title must be a Conventional Commit.
+# reads those subjects, so the title must be a Conventional Commit. It is its
+# own workflow, so a retitle re-runs only this check, not CI. The required
+# status check is "pr-title / check" (the job id `pr-title` and the called
+# workflow's `check` job).
 name: pr-title
 
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
+  # The merge queue passes at once: the title was checked on the pull request.
+  merge_group:
+    types: [checks_requested]
 
 permissions: {}
 
+# A new push or an edit cancels the pull request's older run. A run off a pull
+# request has its own group (event, sha, run id) and is never cancelled.
 concurrency:
 {%- raw %}
-  group: pr-title-${{ github.event.pull_request.number }}
+  group: ${{ github.event.pull_request.number && format('title-pr-{0}', github.event.pull_request.number) || format('title-{0}-{1}', github.sha, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 {%- endraw %}
-  cancel-in-progress: true
 
 jobs:
   pr-title:

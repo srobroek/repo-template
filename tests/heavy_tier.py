@@ -4,12 +4,13 @@
 - heavy.yml: input `runs-on`, a `suites` job, and a plain `heavy-gate` leaf
   job (always(), needs every other job, no `uses`), so the gate job is named
   `heavy / heavy-gate` when a job with the id `heavy` calls the file.
-- Every call of heavy.yml sits in a job with the id `heavy`.
-- ci.yml: `labeled` among the pull_request types, a `plan` and a `heavy` job,
-  ci-gate needs both, and the plan's release-pr-heavy follows require_rc.
-  With the stages answer, `heavy` also needs `fast-gate` and its verdict, and
-  ci-gate names `fast-gate` as its stage-gate. With the light profile: no
-  `labeled` type, no schedule, heavy-label empty and merge-queue false.
+- Every call of heavy.yml sits in a job with the id `heavy`, and passes `runs-on`
+  exactly in a private repository (it reads CI_RUNNER there).
+- ci.yml: no `labeled` or `edited` among the pull_request types, a `plan` and
+  a `heavy` job, ci-gate needs both, the plan's heavy-label is empty and its
+  release-pr-heavy follows require_rc. With the stages answer, `heavy` also
+  needs `fast-gate` and its verdict, and ci-gate names `fast-gate` as its
+  stage-gate. With the light profile: no schedule and merge-queue false.
 - nightly.yml: since -> plan -> heavy, and no audit job waits for them. With
   the light profile: a weekly schedule and no since, plan or heavy job.
 - release-families.yml: the heavy gate, and the component's require-rc.
@@ -55,6 +56,7 @@ answers = yaml.safe_load(Path(".copier-answers.yml").read_text(encoding="utf-8")
 require_rc = bool(answers.get("require_rc", False))
 staged = bool(answers.get("stages", False))
 light = answers.get("visibility") == "private" and answers.get("profile") == "light"
+private = answers.get("visibility") == "private"
 merge_queue = answers.get("visibility") == "public" and answers.get("owner_type") == "organization"
 
 # heavy.yml
@@ -77,12 +79,12 @@ for path in sorted(WORKFLOWS.glob("*.yml")):
         if job.get("uses") == HEAVY_CALL:
             callers.append(path.name)
             need(job_id == "heavy", f"{path.name}: the job that calls heavy.yml is `{job_id}`, not `heavy`")
-            need("runs-on" in (job.get("with") or {}), f"{path.name}: {job_id} passes no runs-on")
+            need(("runs-on" in (job.get("with") or {})) is private, f"{path.name}: {job_id} passes runs-on exactly in a private repository")
 need(sorted(callers) == sorted(["ci.yml"] + ([] if light else ["nightly.yml"]) + (["release.yml"] if require_rc else [])), f"heavy.yml is called from {callers}")
 
 # ci.yml
 ci = load(WORKFLOWS / "ci.yml")
-need(("labeled" in ci["on"]["pull_request"]["types"]) is not light, "ci.yml: pull_request has the labeled type exactly outside the light profile")
+need(ci["on"]["pull_request"]["types"] == ["opened", "synchronize", "reopened", "ready_for_review"], "ci.yml: pull_request types are opened, synchronize, reopened, ready_for_review")
 need(("schedule" in ci["on"]) is not light, "ci.yml: a schedule exactly outside the light profile")
 cijobs = ci["jobs"]
 plan = cijobs["plan"]
@@ -90,8 +92,9 @@ need((plan["with"]["heavy-events"]) == '["workflow_dispatch"]', "ci.yml: the nig
 need(plan["with"]["release-pr-heavy"] is (not require_rc), "ci.yml: release-pr-heavy is the opposite of require_rc")
 need(plan["with"]["contracts"] == "none", "ci.yml: contracts none")
 need(plan["with"]["release-pr-lanes"] == "[]", "ci.yml: release-pr-lanes names no lane that the lane file lacks")
+need(plan["with"].get("heavy-label") == "", "ci.yml: no label starts the heavy tier, so heavy-label is empty")
 if light:
-    need(plan["with"].get("heavy-label") == "" and plan["with"].get("merge-queue") == "false", "ci.yml: the light profile sets heavy-label empty and merge-queue false")
+    need(plan["with"].get("merge-queue") == "false", "ci.yml: the light profile sets merge-queue false")
 need(needs_of(cijobs["heavy"]) == (["plan", "fast-gate"] if staged else ["plan"]), "ci.yml: heavy needs plan, and fast-gate when staged")
 need("needs.plan.outputs.heavy == 'true'" in cijobs["heavy"]["if"], "ci.yml: heavy runs only when plan selects it")
 need(("needs.fast-gate.outputs.verdict == 'pass'" in cijobs["heavy"]["if"]) is staged, "ci.yml: heavy tests the fast gate's verdict exactly when staged")
@@ -154,7 +157,7 @@ if require_rc:
     need(rjobs["gate"].get("name") == required[0]["name"], "release.yml: the gate job's name is the families file's gate name")
     need(any(step.get("with", {}).get("gate") == required[0]["id"] for step in rjobs["gate"]["steps"]), "release.yml: the gate job verifies with the gate id")
     need(needs_of(rjobs["classify"]) == [], "release.yml: classify runs first, before any secret")
-    secret_jobs = [j for j, body in rjobs.items() if "secrets.RELEASE_APP_PRIVATE_KEY" in yaml.safe_dump(body) or "RUNNER_SELECT_APP_KEY" in yaml.safe_dump(body)]
+    secret_jobs = [j for j, body in rjobs.items() if "secrets.RELEASE_APP_PRIVATE_KEY" in yaml.safe_dump(body)]
     need(all("classify" in needs_of(rjobs[j]) or j in {"stage", "gate", "publish"} for j in secret_jobs), f"release.yml: a secret job does not follow classify: {secret_jobs}")
     cut = load(WORKFLOWS / "release-please.yml")["jobs"]["cut"]
     need(cut["with"]["component"] == answers["project_name"], "release-please.yml: the cut job names the component")

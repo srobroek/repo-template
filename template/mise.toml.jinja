@@ -6,12 +6,14 @@
 # pinned in .pre-commit-config.yaml instead.
 
 [tools]
-just = "1.59.0"
+task = "3.55.0"
 prek = "0.6.1"
 pinact = "5.0.2"
 taplo = "0.10.0"
 gitleaks = "8.30.1"
 lychee = "0.24.2"
+# ast-grep runs the structural rules in rules/ (the ast-grep hook).
+ast-grep = "0.51.4"
 # node runs the markdownlint-cli2 hook{% if ctx.pnpm %} and the TypeScript tools{% endif %}.
 node = "24.24.0"
 # uv installs the Python-based hooks{% if docs_site %}, uvx runs mkdocs{% endif %}{% if ctx.python %}; uv runs the Python project{% endif %}.
@@ -44,10 +46,20 @@ opentofu = "1.13.12"
 {%- if iac_tool == 'terraform' and ctx.terraform %}
 terraform = "1.17.3"
 {%- endif %}
-{%- if ctx.rust %}
+{%- if ctx.rust or ctx.python or ctx.go %}
 
 [env]
+{%- endif %}
+{%- if ctx.rust %}
 # Every cargo build goes through sccache. Its cache is content-addressed, so
 # it is safe to share; build output stays in this repository's target/.
 RUSTC_WRAPPER = "sccache"
+{%- endif %}
+{%- if ctx.python %}
+# uv compiles bytecode at install time, so pytest starts faster.
+UV_COMPILE_BYTECODE = "1"
+{%- endif %}
+{%- if ctx.go %}
+# Random test order, so order dependence shows up. `go test` reads -shuffle from GOFLAGS.
+GOFLAGS = "-shuffle=on"
 {%- endif %}
