@@ -16,8 +16,16 @@ A rendered repository has:
   - Terraform or OpenTofu
 - The lockfiles of the package managers.
 - `mise.toml` with every tool pinned.
-- A `justfile`. Its `just ci` runs the same hooks, checks and tests as CI.
-- prek hooks from remote hook repositories, pinned by tag.
+- A `Taskfile.yml` that includes the shared tasks of ci-workflows, pinned by tag,
+  and `.taskrc.yml`. Its `task ci` runs the same hooks, checks and tests as CI.
+- prek hooks from remote hook repositories, pinned by tag. `task hooks`
+  installs the pre-commit and commit-msg hooks. The config follows the base
+  fragment of the ci-workflows baseline (`presets/prek`). From ci-workflows
+  v3.0.0 on it adds the ciwf hooks, and the commit-msg ones check the message.
+  `ciwf-presets-drift` enforces the baseline only when
+  `.config/ciwf/MANIFEST.json` lists the config as verified. `ciwf-header` is not
+  rendered: without a manifest it fails every workflow that starts with the
+  managed-CI header.
 - Thin GitHub Actions callers of
   [sjors-agentic/ci-workflows](https://github.com/sjors-agentic/ci-workflows):
   - `ci.yml`
@@ -40,9 +48,9 @@ A rendered repository has:
 ```sh
 uvx copier copy --trust gh:srobroek/repo-template my-repo
 cd my-repo
-just setup                              # tools and git hooks
+task setup                              # tools and git hooks
 git add -A                              # the hooks check tracked files
-just ci                                 # hooks, checks and tests
+task ci                                 # hooks, checks and tests
 git commit -m "chore: start from srobroek/repo-template"
 gh repo create OWNER/my-repo --public --source . --push
 bash scripts/setup-repo.sh --dry-run    # review, then run without --dry-run
@@ -67,6 +75,7 @@ and prints the command to run later.
 | `profile` | light, standard. Asked for private repositories only; the light profile suits GitHub Free (see [The light profile](#the-light-profile)) | light for a user account, standard for an organization |
 | `stages` | fast jobs first, slow jobs only when the fast stage passes (see [Stages](#stages)) | no |
 | `docs_site` | a MkDocs site on GitHub Pages | no |
+| `containerfile` | a hadolint baseline: `.hadolint.yaml` and the hook. It renders no Containerfile | no |
 | `require_rc` | release candidates gate every release; the heavy tier runs in the candidate's run, not on the release PR | no (public repositories only) |
 | `beads` | embedded (local Dolt), central (the fleet Dolt server) | embedded |
 | `speckit` | run `specify init` | no |
@@ -82,12 +91,12 @@ A copyleft license adds `CONTRIBUTING.md` and a CLA through cla-assistant.io.
 ## CI in a rendered repository
 
 Every workflow starts with the managed-CI header. It calls sjors-agentic/ci-workflows
-at one pinned commit, the one that the `v1.9.1` tag names. A template release
+at one pinned commit, the one that the `v3.0.0` tag names. A template release
 moves the pin, and `copier update` carries it into existing repositories.
 
 - `ci.yml` runs these jobs on every ready pull request, in the merge queue and
   nightly:
-  - `lint`: prek, then `just check`
+  - `lint`: prek, then `task check`
   - `security`, `supply-chain` and `secrets`
   - one `test-<language>` job per language, and `docs` with a docs site
 
@@ -101,30 +110,24 @@ moves the pin, and `copier update` carries it into existing repositories.
   that the job owns still selects it. For example, a Go file under `docs/`
   selects `test-go`. Any other file runs every test job. The `docs` job runs
   when `docs/` or `mkdocs.yml` changed. A change to `mise.toml`, `mise.lock`,
-  the `justfile` or `ci.yml` runs every job. The merge queue, nightly and manual
+  the `Taskfile.yml` or `ci.yml` runs every job. The merge queue, nightly and manual
   runs also run every job. `ci-gate` passes a skipped job only when the plan
   left it out.
 - The `plan` job calls `plan.yml` to decide whether the heavy test tier runs
   (see [Test tiers](#test-tiers)). `ci-gate` also needs `plan` and `heavy`. It
   accepts the skipped `heavy` job when the plan left it out.
-- In an organization repository, `select-runner` calls route jobs to the
-  self-hosted pool. The routing is best-effort:
-  - heavy jobs, one call each: `lint` and the Rust tests
-  - light jobs, one call for all of them: `supply-chain` and the Python,
-    TypeScript and Go tests
-  - hosted: `security`, `secrets`, and the shell and Terraform tests
-
-  Every call keeps `min-idle` at 1. A job goes to the pool when its selector
-  sees an idle runner. Selectors that look at the same time can all see the
-  same idle runner. Their jobs then wait in the pool for a slot.
-- When the repository variable `POOL_FORCE` is `true`, the selectors skip and
-  each routed job names its pool labels directly. When hosted capacity has no
-  free runners, turn it on. A Dependabot run, a `pull_request_target` run and
-  a pull request from another repository stay on `ubuntu-latest`.
-- When the pool has no idle runner, a job uses the fallback. On odd run numbers
-  the fallback is Blacksmith, if the organization variable `BLACKSMITH_ENABLED`
-  is `true`. Otherwise it is `ubuntu-latest`.
-- A personal repository runs on hosted runners only.
+- A public repository's jobs run on `ubuntu-latest`. In a private repository,
+  `lint`, `supply-chain`, the heavy tier and the Rust, Python, TypeScript and Go
+  tests take their runner from the repository variable `CI_RUNNER` (a JSON
+  label list) and run on `ubuntu-latest` while it is unset. `security`,
+  `secrets`, the shell and Terraform tests and the docs build stay hosted.
+  Set `CI_RUNNER` on the repository, never on an organization that also holds
+  public repositories.
+- `ci.yml` runs on `pull_request` types `opened`, `synchronize`, `reopened` and
+  `ready_for_review`: a label or an edit never restarts it. A new push cancels
+  the pull request's older run; other runs have their own group and finish.
+- `pr-title.yml` checks the title on its own, so a retitle re-runs only that
+  check. The ruleset requires `pr-title / check` next to `ci-gate / verdict`.
 - `nightly.yml` runs the full supply-chain audit, the security scan and the
   history secret scan. In a public repository it also runs CodeQL and uploads
   every SARIF result to code scanning. It also runs the heavy tier on a night
@@ -143,17 +146,16 @@ of ci-workflows:
 - T1 runs on a pull request: lint, the type checkers, the build and the unit
   tests.
 - T2 runs in the merge queue. A repository without a queue runs T2 together
-  with T1. Lint stays in the queue run, because `just check` holds the type
+  with T1. Lint stays in the queue run, because `task check` holds the type
   checkers.
 - T3, the heavy tier, holds the suites that a pull request cannot afford.
-  `just test-heavy` is a stub that prints that no heavy suite exists. Put the
+  `task test-heavy` is a stub that prints that no heavy suite exists. Put the
   commands of the suites there. `heavy.yml` runs it, and its gate job is
   `heavy / heavy-gate`.
 
-The heavy tier runs on a pull request with the `ci:heavy` label, on a manual
-run of `ci.yml` and on a night with new commits. With `require_rc` off, it also
-runs on a release PR. A scheduled run of `ci.yml` does not start it, so the
-tier runs once a night.
+The heavy tier runs on a manual run of `ci.yml` and on a night with new
+commits. With `require_rc` off, it also runs on a release PR. A scheduled run
+of `ci.yml` does not start it, so the tier runs once a night.
 
 `require_rc` decides how a release meets the heavy tier:
 
@@ -163,7 +165,7 @@ tier runs once a night.
 - **On:** the release PR does not run the heavy tier. A release candidate gates
   the release. Run `release-please.yml` with `rc` ticked. It tags the head of
   the release PR as `vX.Y.Z-rc.N`. `release.yml` runs on that tag only. It builds
-  the assets with `just dist`, which makes a source tarball until you replace
+  the assets with `task dist`, which makes a source tarball until you replace
   it. It then attests them, stages a prerelease, verifies it and runs the heavy
   tier. The publish job waits for both. `.github/release-assets/<name>.txt`
   lists the assets. release-please keeps the stable release.
@@ -198,8 +200,8 @@ stop.
 A private repository on GitHub Free draws its hosted minutes from the account's
 monthly allowance and has no rulesets and no merge queue. With `profile: light`:
 
-- `ci.yml` has no schedule, no merge queue and no `labeled` trigger. The plan
-  call sets `heavy-label: ""` and `merge-queue: "false"`.
+- `ci.yml` has no schedule and no merge queue. The plan call sets
+  `merge-queue: "false"`.
 - The heavy tier runs on a manual run and on a release PR only.
 - `nightly.yml` runs weekly (Mondays) and holds the audits only: no `since`,
   `plan` or `heavy` job.
@@ -207,7 +209,7 @@ monthly allowance and has no rulesets and no merge queue. With `profile: light`:
   and a pull request or a manual run only restores. The weekly nightly run
   saves the audit caches.
 - The profile changes `ci.yml` and `nightly.yml`. It does not remove the
-  `ci.yml` jobs of a repository without code, and `just test-heavy` stays a
+  `ci.yml` jobs of a repository without code, and `task test-heavy` stays a
   stub until you fill it in.
 
 The profile is described in
@@ -254,10 +256,12 @@ days.
 - `mise.toml` installs `sccache` and `cargo-nextest` with Rust, and sets
   `RUSTC_WRAPPER=sccache`.
 - `.cargo/config.toml` sets `net.retry` and no target directory.
-- `just python-install` runs `uv sync --frozen`. `just check-python` runs
+- `mise.toml` sets `UV_COMPILE_BYTECODE=1` for a Python project, so
+  pytest starts faster.
+- `task python-install` runs `uv sync --frozen`. `task check-python` runs
   it, then `uv lock --check`, then pyright. `pyproject.toml` sets
   `python-downloads = "manual"`, so uv uses the Python that mise installs.
-- `just ts-install` runs `pnpm install --frozen-lockfile --prefer-offline`.
+- `task ts-install` runs `pnpm install --frozen-lockfile --prefer-offline`.
   `tsconfig.json` writes incremental build info to `node_modules/.cache/tsc/`.
 
 ## Repository settings
@@ -315,7 +319,7 @@ syncs the whole file.
 
 ## Develop the template
 
-`mise install` provides `just`, `prek` and `uv`. The tests run Copier through
+`mise install` provides `task`, `prek` and `uv`. The tests run Copier through
 `uvx`, at the version in `tests/lib.sh`.
 
 The tests check each ci-workflows call against the workflow at the pinned
@@ -323,15 +327,15 @@ commit and tag, read from GitHub. To test a pin without a release, clone
 ci-workflows, tag the pinned commit there and set `CIWF_SOURCE` to the clone:
 
 ```sh
-CIWF_SOURCE=/path/to/ci-workflows just test rust
+CIWF_SOURCE=/path/to/ci-workflows task test SET=rust
 ```
 
 ```sh
-just lint            # this repository's hooks
-just test rust       # render tests/answers/rust.yml and run its `just ci`
-just test-update     # copier update keeps settings, refreshes bases
-just test-validators # unsafe answers are refused
-just test-all        # every answer set, then the other tests
+task lint            # this repository's hooks
+task test SET=rust   # render tests/answers/rust.yml and run its `task ci`
+task test-update     # copier update keeps settings, refreshes bases
+task test-validators # unsafe answers are refused
+task test-all        # every answer set, then the other tests
 ```
 
 `tests/generate.sh` renders one answer set into a temporary directory and
@@ -341,16 +345,15 @@ checks:
 - the expectations in `tests/expect/<set>.txt`: the settings dry run,
   `ci.yml`, the rendered files, and the parsed manifest values
 - that every TOML and JSON file parses (`tests/manifests.py`)
-- that each selector keeps `min-idle` at 1 and skips under `POOL_FORCE`
-- that a heavy selector routes one job
-- that each routed job names its pool labels under `POOL_FORCE`
+- that no selector or pool variable remains, and that the jobs that read
+  `CI_RUNNER` are the routed jobs of the expectations
 - that every cache write needs a trusted run
 - that no file sets a cargo target directory
 - that the `changes` plan names the same jobs that `ci-gate` checks, and the
   `heavy` key
 - that the planner's path filters select the right jobs for sample paths
   (`tests/plan_paths.py`)
-- `just --summary` and `just ci`
+- `task --list` and `task ci`
 - that the staged-secret hook blocks a staged token
 - the settings script against a stub `gh`: it continues after a refused
   setting, and a rerun updates the ruleset instead of adding one. It enables
@@ -358,7 +361,34 @@ checks:
   only `enforced_by_owner`, and warns and finishes when the call is refused
 
 The answer sets cover each language alone, plus one render with every
-language.
+language. The `shell` set also renders once with a ci-workflows pin before v3.0.0,
+to check that the ciwf hooks are left out there.
+
+On a pull request, `.github/ci-lanes.yml` (the shared `plan.yml`) selects the
+answer sets to render, one job each (`render.yml`):
+
+- a change to one of the seven known fixtures (`tests/answers/<set>.yml`,
+  `tests/expect/<set>.txt`) renders that set, and `update` also runs for
+  `tests/answers/shell.yml`, which `tests/update.sh` renders. A new answer or
+  expectation file that no lane names is an input, so it runs every lane;
+- a change to the shared Jinja, `copier.yml`, `includes/`, `tasks/`,
+  `tests/lib.sh` or the CI files renders all seven sets;
+- `tests/update.sh` and `tests/validators.sh` run only `update`;
+  `tests/generate.sh` and its helpers (`callers.py`, `plan_paths.py` and the
+  other helper scripts) render the seven sets and skip `update`;
+- the root README, the changelog and the release files render none, and only
+  `lint` runs;
+- a change to `.pre-commit-config.yaml`, `.markdownlint-cli2.yaml`, `mise.toml`
+  or `Taskfile.yml` also runs `lint-all`, which lints every file (`task lint`),
+  because the changed-file `lint` would not recheck the files that the new
+  rules cover;
+- any other path is an input, so it runs every lane.
+
+A release PR that changes only the root `CHANGELOG.md` and
+`.release-please-manifest.json` runs `lint` alone. One that also changes
+`template/CHANGELOG.md` follows the paths above.
+
+Push, the weekly run, a manual run and the merge queue run every lane.
 
 The CI of this repository keeps one cache entry per answer set. The entry
 holds what the rendered repository downloads:
@@ -368,6 +398,6 @@ holds what the rendered repository downloads:
 - the uv, cargo, sccache, Go, pnpm and bun caches
 
 Runs on `main` save an entry at most once per week and set of tool pins,
-hook pins and manifests. Pull requests restore it. The `generate`
+hook pins and manifests. Pull requests restore it. The `render.yml`
 job renders into a fixed path, so sccache finds the entries of the rendered
 crate.
