@@ -1,9 +1,6 @@
-"""Sample tests for the snapshot and clock defaults. Replace them with your own."""
-
-import datetime as dt
+"""Sample tests for the snapshot defaults. Replace them with your own."""
 
 import inline_snapshot
-import time_machine
 from syrupy.assertion import SnapshotAssertion
 
 from {{ python_package }} import greeting
@@ -17,8 +14,3 @@ def test_inline_snapshot() -> None:
 def test_file_snapshot(snapshot: SnapshotAssertion) -> None:
     # `pytest --snapshot-update` rewrites tests/samples/__snapshots__/.
     assert [greeting(name) for name in ("ada", "grace")] == snapshot
-
-
-@time_machine.travel(dt.datetime(2026, 1, 1, tzinfo=dt.UTC), tick=False)
-def test_frozen_clock() -> None:
-    assert dt.datetime.now(dt.UTC) == dt.datetime(2026, 1, 1, tzinfo=dt.UTC)

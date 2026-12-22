@@ -2,6 +2,8 @@
     {% import "includes/ctx.jinja" as ctx with context %} -#}
 {%- set rust = 'rust' in languages -%}
 {%- set python = 'python' in languages -%}
+{#- The question exists only for a Python project; `and` stops before it is read. -#}
+{%- set pytest_defaults = python and python_test_defaults -%}
 {%- set ts = 'ts' in languages -%}
 {%- set go = 'go' in languages -%}
 {%- set shell = 'shell' in languages -%}

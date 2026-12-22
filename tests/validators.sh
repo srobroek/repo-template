@@ -19,7 +19,8 @@ fail() {
 n=0
 render() {
   n=$((n + 1))
-  copier copy --defaults --skip-tasks --vcs-ref HEAD --quiet \
+  # --trust: the python_test_defaults question reads the answers file (_external_data).
+  copier copy --trust --defaults --skip-tasks --vcs-ref HEAD --quiet \
     --data project_name=demo "$@" "$root" "$scratch/r$n" >"$scratch/r$n.log" 2>&1
 }
 refuses() {

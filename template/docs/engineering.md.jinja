@@ -21,7 +21,7 @@ departure from a standard) updates this file in the same PR.
 | Rust | stable toolchain through mise, edition 2024; cargo-nextest for tests; sccache as `RUSTC_WRAPPER` | `mise.toml`, `Cargo.toml`, `.cargo/config.toml` |
 {%- endif %}
 {%- if ctx.python %}
-| Python | uv (`UV_COMPILE_BYTECODE=1`), hatchling, pytest (plugins: see "Python tests"), pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
+| Python | uv (`UV_COMPILE_BYTECODE=1`), hatchling, pytest{% if ctx.pytest_defaults %} (plugins: see "Python tests"){% endif %}, pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
 {%- endif %}
 {%- if ctx.ts %}
 | TypeScript | {{ ts_package_manager }}, {{ 'vitest' if ctx.pnpm else 'bun test' }}, Biome (prek hook) | `mise.toml`, `package.json`, `.pre-commit-config.yaml` |
@@ -183,14 +183,15 @@ it. `ci-gate` accepts a skipped `heavy` job when the plan left it out. No label 
 
 Record a departure from these tiers in the list under "Standards and
 departures".
-{%- if ctx.python %}
+{%- if ctx.pytest_defaults %}
 
 ## Python tests
 
 A project created from the template sets the pytest defaults in
-`pyproject.toml`, and its dev group installs the plugins. `copier update` does
-not change `pyproject.toml` or add the sample tests to an older project: copy
-the settings you want.
+`pyproject.toml`, and its dev group installs the plugins. A project made before
+these defaults is not changed by `copier update` (the question
+`python_test_defaults` defaults to no for it). To adopt them, answer yes, then
+run `uv lock` and commit `uv.lock`: `copier update` cannot refresh it.
 
 - **Order and speed:** `pytest-randomly` shuffles the tests and prints its seed.
   Reproduce a failure with `--randomly-seed=<seed>`, replay the last local run
@@ -206,12 +207,19 @@ the settings you want.
 - **No network:** `--disable-socket --allow-unix-socket` blocks network sockets
   in every test (pytest-socket). Unix sockets stay open because asyncio needs
   them. An integration test opts out with `@pytest.mark.enable_socket`.
-- **Clock:** use `time-machine`, not freezegun and not `sleep`:
-  `@time_machine.travel(..., tick=False)`.
+- **Clock:** use `time-machine`, not freezegun and not `sleep`. Freeze the clock
+  around the code under test, and assert on what that code returns:
+
+  ```python
+  @time_machine.travel(dt.datetime(2026, 1, 1, tzinfo=dt.UTC), tick=False)
+  def test_invoice_is_due_in_30_days() -> None:
+      assert make_invoice().due == dt.date(2026, 1, 31)
+  ```
+
 - **Snapshots:** `inline-snapshot` keeps small expected values in the test
   (`pytest --inline-snapshot=create,fix`). `syrupy` keeps large outputs in
   `tests/samples/__snapshots__/` (`pytest --snapshot-update`). Commit both, and review
-  the diff. `tests/samples/snapshot_samples_test.py` shows each pattern.
+  the diff. `tests/samples/snapshot_samples_test.py` shows both patterns.
 - **Flaky tests:** mark a known flaky test `@pytest.mark.quarantine`. The
   template registers the marker, and `--strict-markers` rejects a misspelled one.
 - **Bytecode:** `mise.toml` exports `UV_COMPILE_BYTECODE=1`, so `uv sync` compiles
