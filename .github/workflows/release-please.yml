@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   release:
-    uses: sjors-agentic/ci-workflows/.github/workflows/release-please.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/release-please.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions:
       contents: write
       pull-requests: write

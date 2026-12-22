@@ -5,8 +5,9 @@
 # {% endif %}on demand{% if ctx.merge_queue %} and in the merge queue{% endif %}. On a pull request the `changes` planner
 # skips the test jobs that the change cannot affect; every other run tests
 # everything. The shared workflows skip work themselves (supply-chain audits
-# only the ecosystems whose lockfiles, manifests or workflows changed). The
-# required status check is "ci-gate / verdict".
+# only the ecosystems whose lockfiles, manifests or workflows changed). Two
+# status checks are required: "ci-gate / verdict" (this workflow) and
+# "pr-title / check" (pr-title.yml, which ci-gate does not wait for).
 {%- if ctx.light %}
 #
 # Light profile (a private repository on GitHub Free): no schedule and no merge
@@ -19,13 +20,13 @@
 # Stages: the fast jobs run first, and the `fast-gate` job judges them. A slow
 # job needs `fast-gate`, so a failed fast stage skips it and `ci-gate` reports
 # within minutes. The slow jobs are the ones `stages` marks in the `changes`
-# job below. Routing stays best-effort.
+# job below.
 # https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md#stages
 {%- endif %}
 #
 # Tiers: the `plan` job (plan.yml) also decides whether the heavy test tier,
 # T3, runs, and the `heavy` job then calls heavy.yml. The tier runs on the
-# {% if not ctx.light %}`ci:heavy` label, on a manual run{% else %}manual run{% endif %}{% if not require_rc %} and on a release PR{% endif %}.{% if not ctx.light %} The nightly run in nightly.yml owns the
+# manual run{% if not require_rc %} and on a release PR{% endif %}.{% if not ctx.light %} The nightly run in nightly.yml owns the
 # schedule, so a scheduled run of this workflow never starts it.{% endif %}{% if require_rc %} The release
 # candidate's run in release.yml carries the tier for a release.{% endif %}
 # https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md
@@ -56,26 +57,15 @@
   'terraform': ['infra/**', '**/*.tf', '**/*.tofu', '**/*.tfvars', '**/*.tftest.hcl', '**/*.tofutest.hcl', '**/.terraform.lock.hcl'],
 } %}
 
-{#- Pool routing (organization repositories only; a personal account has no
-    pool). Every selector keeps min-idle at 1. Each heavy job has a selector
-    of its own; the light jobs share one:
-    - heavy: lint (every hook and type checker), and the Rust tests;
-    - light: the supply-chain audit and the Python, TypeScript and Go tests;
-    - hosted: security and secrets (one binary download each), and the shell
-      and Terraform tests (seconds of work).
-    POOL_FORCE: the repository variable 'true' skips every selector and names
-    the pool labels directly; force_expr leaves untrusted runs (Dependabot,
-    pull_request_target, a pull_request* event without a head from this
-    repository) hosted, as select-runner's untrusted default does. -#}
-{%- set force_expr = "vars.POOL_FORCE == 'true' && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request_target' && (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)" %}
-{%- set pool_labels = {'light': '["self-hosted","linux","x64","pool-x86"]', 'heavy': '["self-hosted","linux","x64","pool-x86-large"]'} %}
-{%- set ns = namespace(light=[], heavy=[], jobs=['plan', 'lint', 'security', 'supply-chain', 'secrets'], planned=[]) %}
-{%- if ctx.is_org %}
-{%- set ns.heavy = ['lint'] + (['test-rust'] if ctx.rust else []) %}
-{%- set ns.light = ['supply-chain'] %}
-{%- for l in ctx.test_languages if l in ['python', 'ts', 'go'] %}{% set ns.light = ns.light + ['test-' ~ l] %}{% endfor %}
-{%- endif %}
-{%- for l in ctx.test_languages %}{% set ns.planned = ns.planned + ['test-' ~ l] %}{% endfor %}
+{#- Runner routing: a private repository passes its repository variable CI_RUNNER as runs-on
+    (ctx.runs_on) to lint, the supply-chain audit and the Rust, Python, TypeScript and Go tests.
+    Security, secrets, the shell and Terraform tests, and the docs build stay hosted, as do the
+    jobs of a public repository. -#}
+{%- set ns = namespace(jobs=['plan', 'lint', 'security', 'supply-chain', 'secrets'], planned=[], routed=['lint', 'supply-chain']) %}
+{%- for l in ctx.test_languages %}
+{%- set ns.planned = ns.planned + ['test-' ~ l] %}
+{%- if l in ['rust', 'python', 'ts', 'go'] %}{% set ns.routed = ns.routed + ['test-' ~ l] %}{% endif %}
+{%- endfor %}
 {%- if docs_site %}{% set ns.planned = ns.planned + ['docs'] %}{% endif %}
 {%- set always_jobs = ns.jobs %}
 {#- Staged runs (the `stages` answer): the plan keys that run after the fast gate.
@@ -84,27 +74,15 @@
     Unit tests, lint, type checks and builds stay fast. -#}
 {%- set slow_jobs = ['heavy'] %}
 {%- set ns.jobs = ns.jobs + ns.planned %}
-{%- set selectors = (['select-light'] if ns.light else []) + ns.heavy %}
-{%- macro needs_for(job) -%}
-{%- if job in ns.light %}select-light{% elif job in ns.heavy %}select-{{ job }}{% endif -%}
-{%- endmacro %}
-{%- macro class_of(job) -%}
-{%- if job in ns.light %}light{% elif job in ns.heavy %}heavy{% endif -%}
-{%- endmacro %}
-{#- The same for a shared workflow's runs-on input, which takes the JSON text. -#}
-{%- macro routed_input(job) -%}
-{%- if needs_for(job) %}>-
-        ${{ '{{' }} {{ force_expr }}
-        && '{{ pool_labels[class_of(job)] }}'
-        || needs.{{ needs_for(job) }}.outputs.runs-on || '"ubuntu-latest"' {{ '}}' }}
+{#- The runs-on input of a routed job in a private repository. -#}
+{%- macro runner_input(job) -%}
+{%- if ctx.routed and job in ns.routed %}
+      runs-on: {{ ctx.runs_on() }}
 {%- endif -%}
 {%- endmacro %}
 {%- macro job_needs(job) -%}
-{%- set n = (['changes'] if job in ns.planned else []) + ([needs_for(job)] if needs_for(job) else []) -%}
-{%- if n | length == 1 %}
-    needs: {{ n[0] }}
-{%- elif n %}
-    needs: [{{ n | join(', ') }}]
+{%- if job in ns.planned %}
+    needs: changes
 {%- endif -%}
 {%- endmacro %}
 {%- macro job_if(job) -%}
@@ -118,12 +96,9 @@ name: ci
 
 on:
   pull_request:
-{%- if ctx.light %}
+    # No labeled or edited: a label or a retitle would cancel the run in progress and restart CI.
+    # pr-title.yml checks a retitle.
     types: [opened, synchronize, reopened, ready_for_review]
-{%- else %}
-    # labeled: the `ci:heavy` label starts the heavy tier.
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
-{%- endif %}
 {%- if ctx.merge_queue %}
   merge_group:
     types: [checks_requested]
@@ -137,55 +112,17 @@ on:
 
 permissions: {}
 
-# A new push cancels the pull request's older run; runs on main and in the
-# merge queue are never cancelled.
+# A new push cancels the pull request's older run. Runs off a pull request
+# have their own group (event, sha, run id) and are never cancelled.
 concurrency:
 {%- raw %}
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.event.pull_request.number && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 {%- endraw %}
 
 jobs:
-{%- if selectors %}
-  # Best-effort routing: each selector picks the org's self-hosted pool when
-  # it sees one idle runner (min-idle 1), and otherwise a hosted fallback
-  # (Blacksmith on odd run numbers when vars.BLACKSMITH_ENABLED is 'true').
-  # Each heavy job has a selector of its own; the light jobs share one.
-  # Selectors that look at the same time can all see one idle runner, and
-  # their jobs then wait for a pool slot. A failed selector never blocks: its
-  # jobs fall back to ubuntu-latest. The repository variable POOL_FORCE='true'
-  # skips every selector and sends the routed jobs to the pool; untrusted
-  # runs stay hosted.
-{%- endif %}
-{%- if ns.light %}
-  select-light:
-    if: {% raw %}${{ vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true }}{% endraw %}
-    permissions: {}
-    uses: {{ ctx.uses('select-runner') }}
-    with:
-      class: light
-      min-idle: 1 # one call for the light jobs: {{ ns.light | join(', ') }}
-      blacksmith: {% raw %}${{ vars.BLACKSMITH_ENABLED || 'false' }}{% endraw %}
-    secrets:
-      app-private-key: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
-{%- endif %}
-{%- for job in ns.heavy %}
-{%- if ns.light or not loop.first %}
-{% endif %}
-  select-{{ job }}:
-    if: {% raw %}${{ vars.POOL_FORCE != 'true' && github.event.pull_request.draft != true }}{% endraw %}
-    permissions: {}
-    uses: {{ ctx.uses('select-runner') }}
-    with:
-      class: heavy
-      min-idle: 1 # one call per heavy job: {{ job }}
-      blacksmith: {% raw %}${{ vars.BLACKSMITH_ENABLED || 'false' }}{% endraw %}
-    secrets:
-      app-private-key: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
-{%- endfor %}
-
   # The tier plan (plan.yml): whether the heavy tier, T3, runs on this event.
-  # It runs on {% if not ctx.light %}the `ci:heavy` label, on {% endif %}a manual run{% if not require_rc %} and on a release PR (the
+  # It runs on a manual run{% if not require_rc %} and on a release PR (the
   # rc-gate status waits for it){% endif %}.{% if not ctx.light %} A scheduled run of this workflow never
   # starts it: nightly.yml owns the schedule.{% endif %} The one lane is the heavy tier's;
   # the test jobs below keep their own paths filter in `changes`.
@@ -202,14 +139,12 @@ jobs:
       heavy-events: '["workflow_dispatch"]'
       release-pr-lanes: '[]'
       release-pr-heavy: {{ 'false' if require_rc else 'true' }}
-{%- if ctx.light %}
+      # No label starts the heavy tier: a label event would restart CI (see the trigger above).
       heavy-label: ""
+{%- if ctx.light %}
       merge-queue: "false"
 {%- endif %}
       bot-login: {% raw %}${{ vars.RELEASE_APP_BOT_LOGIN }}{% endraw %}
-      blacksmith-enabled: {% raw %}${{ vars.BLACKSMITH_ENABLED }}{% endraw %}
-    secrets:
-      RUNNER_SELECT_APP_KEY: {% raw %}${{ secrets.RUNNER_SELECT_APP_KEY }}{% endraw %}
 
   # The plan: which jobs this run needs. On a pull request a job runs when
   # its paths changed; the merge queue, nightly and manual runs select every
@@ -240,7 +175,8 @@ jobs:
             all:
               - mise.toml
               - mise.lock
-              - justfile
+              - Taskfile.yml
+              - .taskrc.yml
               - .github/workflows/ci.yml
 {%- if docs_site %}
             docs:
@@ -305,21 +241,16 @@ jobs:
           echo "stages=$stages" >>"$GITHUB_OUTPUT"
 {%- endif %}
 
-  # prek on the changed files, then `just check` (project-wide checks).
+  # prek on the changed files, then `task check` (project-wide checks).
   lint:
-{%- if needs_for('lint') %}
-    needs: {{ needs_for('lint') }}
-{%- endif %}
     if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
     permissions:
       contents: read
     uses: {{ ctx.uses('lint') }}
     with:
-      recipe: check
+      task: check
       cache: true
-{%- if routed_input('lint') %}
-      runs-on: {{ routed_input('lint') }}
-{%- endif %}
+{{- runner_input('lint') }}
 
   security:
     if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
@@ -332,9 +263,6 @@ jobs:
       cache: true
 
   supply-chain:
-{%- if needs_for('supply-chain') %}
-    needs: {{ needs_for('supply-chain') }}
-{%- endif %}
     if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
     permissions:
       contents: read
@@ -342,9 +270,7 @@ jobs:
     with:
       sarif: false
       cache: true
-{%- if routed_input('supply-chain') %}
-      runs-on: {{ routed_input('supply-chain') }}
-{%- endif %}
+{{- runner_input('supply-chain') }}
 
   secrets:
     if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
@@ -372,9 +298,9 @@ jobs:
       # The recipe runs nextest with --no-tests=warn, then the doctests, so a new crate may have no
       # test yet. The native nextest runner fails on an empty suite.
       runner: custom
-      command: just test-rust
+      command: task test-rust
       # mise.toml routes cargo through sccache, so the tool list names it.
-      setup: '{"tools": "just rust sccache cargo-nextest", "install": "none", "cache-save": "trusted"}'
+      setup: '{"tools": "task rust sccache cargo-nextest", "install": "none", "cache-save": "trusted"}'
 {%- elif l == 'python' or l == 'ts' %}
 {%- set tl = namespace(v=[{'python': 'uv python', 'ts': ('node pnpm' if ctx.pnpm else 'bun')}[l]]) %}
 {%- for other in ['python', 'ts', 'go'] if other != l and other in ctx.test_languages %}{% set tl.v = tl.v + [managers[other]] %}{% endfor %}
@@ -387,12 +313,12 @@ jobs:
 {%- elif l == 'shell' %}
       # The shell and Terraform tests have no native runner: the recipe is the contract.
       runner: custom
-      command: just test-shell
-      setup: '{"tools": "just bats", "install": "none", "cache-save": "trusted"}'
+      command: task test-shell
+      setup: '{"tools": "task bats", "install": "none", "cache-save": "trusted"}'
 {%- else %}
       runner: custom
-      command: just test-terraform
-      setup: '{"tools": "just {{ iac_tool }}", "install": "none", "cache-save": "trusted"}'
+      command: task test-terraform
+      setup: '{"tools": "task {{ iac_tool }}", "install": "none", "cache-save": "trusted"}'
 {%- endif %}
       timeout-minutes: 20
       pool-timeout-minutes: 20
@@ -401,9 +327,7 @@ jobs:
       # It matters once `shards` is above 1.
       fail-fast-events: '["merge_group"]'
 {%- endif %}
-{%- if routed_input(job) %}
-      runs-on: {{ routed_input(job) }}
-{%- endif %}
+{{- runner_input(job) }}
 {%- endfor %}
 {%- if docs_site %}
 
@@ -416,9 +340,9 @@ jobs:
     with:
       # The docs build has no test runner: the recipe is the contract.
       runner: custom
-      command: just docs-build
+      command: task docs-build
       name: docs
-      setup: '{"tools": "just uv", "install": "none", "cache-save": "trusted"}'
+      setup: '{"tools": "task uv", "install": "none", "cache-save": "trusted"}'
       timeout-minutes: 10
 {%- endif %}
 
@@ -441,8 +365,7 @@ jobs:
       stages: {% raw %}${{ needs.changes.outputs.stages }}{% endraw %}
 {%- endif %}
 
-  # The heavy test tier, T3 (.github/workflows/heavy.yml). Routing comes from
-  # the plan job; POOL_FORCE does not apply to it.
+  # The heavy test tier, T3 (.github/workflows/heavy.yml).
   heavy:
 {%- if stages %}
     needs: [plan, fast-gate]
@@ -454,12 +377,14 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/heavy.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+{%- if ctx.routed %}
     with:
-      runs-on: {% raw %}${{ needs.plan.outputs.runs-on-heavy }}{% endraw %}
+      runs-on: {{ ctx.runs_on() }}
+{%- endif %}
 
-  # The only required check. It fails on a draft, and unless every job above
+  # The required check for this workflow. It fails on a draft, and unless every job above
   # succeeded or was skipped by the plan: `heavy` is skipped unless the plan
-  # selected it. It does not need the selectors: routing is advisory.
+  # selected it.
   ci-gate:
     if: {% raw %}${{ always() }}{% endraw %}
     needs: [{{ (['changes'] + (['fast-gate'] if stages else []) + ns.jobs + ['heavy']) | join(', ') }}]

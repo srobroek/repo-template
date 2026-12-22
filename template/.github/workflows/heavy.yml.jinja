@@ -5,12 +5,12 @@
 # Suites that need real external environments, cross-OS legs, long fuzz runs
 # and slow end-to-end tests go here, not in the pull request run.
 #
-# Callers: ci.yml ({% if not ctx.light %}the `ci:heavy` label, {% endif %}a manual run{% if not require_rc %}, a release PR{% endif %}){% if not ctx.light %}, nightly.yml
+# Callers: ci.yml (a manual run{% if not require_rc %}, a release PR{% endif %}){% if not ctx.light %}, nightly.yml
 # (a night with new commits){% endif %}{% if require_rc %}{{ ' and' if not ctx.light else ',' }} release.yml (a release candidate){% endif %}. Each calls this file from a job
 # with the id `heavy`, so GitHub names the gate job `heavy / heavy-gate`.
 # .github/release-families.yml and the rc-gate status read that name.
 #
-# `suites` runs `just test-heavy`. Add a suite as that recipe's body, or as one
+# `suites` runs `task test-heavy`. Add a suite as that task's commands, or as one
 # more job under `jobs:` that `heavy-gate` lists in its `needs`.
 name: heavy
 
@@ -18,7 +18,7 @@ on:
   workflow_call:
     inputs:
       runs-on:
-        description: JSON runs-on of the heavy jobs; the caller passes the plan's routing (the pool when idle, else the fallback).
+        description: JSON runs-on of the heavy jobs; a private repository's caller passes vars.CI_RUNNER.
         type: string
         default: '"ubuntu-latest"'
 
@@ -40,9 +40,9 @@ jobs:
       # Install the tools that the suites need, in install_args.
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: just
+          install_args: task
           cache_save: {{ ctx.ex(ctx.save_expr) }}
-      - run: just test-heavy
+      - run: task test-heavy
 
   # A plain job, not a call to ci-gate.yml: a nested call would name the job
   # `heavy / heavy-gate / verdict`, and rc-gate looks for `heavy / heavy-gate`.

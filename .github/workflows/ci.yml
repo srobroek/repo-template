@@ -1,29 +1,37 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
 ---
-# The template's own CI. Each job renders answer sets and runs the rendered
-# repository's `just ci`, so a green run means a new repository starts green.
-# The rendered callers pin a sjors-agentic/ci-workflows release (copier.yml). The tests check each
-# call against the interface of the workflow at that commit (tests/callers.py),
-# and `just ci` runs actionlint, zizmor and pinact on the rendered workflows.
-# The required status check is "ci-gate / verdict". srobroek is a personal
-# account: no pool routing (hosted only). `lint` and `ci-gate` call the shared
-# workflows. `generate` and `update` stay local: they render this template
-# with copier, which no shared block covers.
+# The template's own CI. Each render job renders one answer set and runs the rendered repository's
+# `task ci`, so a green run means a new repository starts green. The rendered callers pin a
+# sjors-agentic/ci-workflows release (copier.yml). The tests check each call against the interface
+# of the workflow at that commit (tests/callers.py), and `task ci` runs actionlint, zizmor and
+# pinact on the rendered workflows.
 #
-# Caches: runs on main (push, the weekly run, a manual run) save them; pull
-# requests only restore, so a change under review never writes an entry that
-# main restores. Each answer set has its own cache of the rendered
-# repository's tools and downloads, saved at most once per week and set of
-# pins and manifests (0.35 to 0.9 GB compressed per set, about 4 GB for the
-# 7 sets). GitHub
-# keeps 10 GB per repository: it evicts the least recently used entries past
-# that, and any entry unused for 7 days. `gh cache list` shows the entries,
-# and `gh cache delete` removes a stale one.
+# A pull request renders only the answer sets that its files can affect (.github/ci-lanes.yml):
+# one fixture renders its own set, the shared Jinja and Copier files render all seven, and an
+# unknown path runs everything. Push, schedule, dispatch and the merge queue run everything.
+#
+# The required check is ci-gate / verdict. This repository has no pr-title workflow; a rendered
+# repository has one (pr-title / check) and requires both checks. srobroek is a personal account:
+# no runner pool, hosted only.
+# `plan`, `lint` and `ci-gate` call the shared workflows. `render.yml` and `update` stay local:
+# they render this template with copier, which no shared block covers.
+#
+# Caches: runs on main (push, the weekly run, a manual run) save them; pull requests only
+# restore, so a change under review never writes an entry that main restores. Each answer set has
+# its own cache of the rendered repository's tools and downloads (render.yml), saved at most once
+# per week and set of pins and manifests (0.35 to 0.9 GB compressed per set, about 4 GB for the
+# 7 sets). GitHub keeps 10 GB per repository: it evicts the least recently used entries past
+# that, and any entry unused for 7 days. `gh cache list` shows the entries, and `gh cache delete`
+# removes a stale one.
 name: ci
 
 on:
   pull_request:
+    # No labeled or edited: a label or a retitle would cancel the run in progress and restart CI.
     types: [opened, synchronize, reopened, ready_for_review]
+  # A merge queue runs every lane (force in .github/ci-lanes.yml), whatever paths the queue's diff touches.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
   # Weekly: the rendered repositories pull current hooks and toolchains.
@@ -33,102 +41,123 @@ on:
 
 permissions: {}
 
-# A new push cancels the pull request's older run; runs on main finish.
+# A new push cancels the PR's older run. Runs off a PR have their own group (event, sha, run id)
+# and are never cancelled.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.event.pull_request.number && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  lint:
-    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+  plan:
+    if: ${{ github.event.pull_request.draft != true }}
     permissions:
       contents: read
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     with:
-      # `just lint` runs prek on every file. This repository has no Rust, Python, JS or Go project.
-      recipe: lint
-      parts: '["lang"]'
+      # A personal repository has no merge queue; merge_group is listed above and in force anyway.
+      merge-queue: "false"
+      bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+      # Only the root package releases (release-please-config.json). v3's default also lists
+      # **/CHANGELOG.md, which would let a release PR that touches template/CHANGELOG.md, a render
+      # input, run lint alone.
+      release-pr-files: '["CHANGELOG.md",".release-please-manifest.json"]'
+
+  # prek on the files that changed since the base (every file on a push). This repository has no
+  # Rust, Python, JS or Go project, so no language check runs.
+  lint:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).lint }}
+    permissions:
+      contents: read
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    with:
+      parts: '["prek"]'
       cache: true
       timeout-minutes: 10
 
-  # Local: renders an answer set with copier and runs the rendered repository's
-  # `just ci`. No shared block does that.
-  generate:
-    if: ${{ github.event.pull_request.draft != true }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  # prek on every file, when the hooks or their configuration change (.github/ci-lanes.yml). `task
+  # lint` replaces the changed-file prek: Taskfile.yml runs `prek run --all-files`.
+  lint-all:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['lint-all'] }}
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        set: [rust, python, ts, go, shell, terraform, everything]
-    env:
-      # As in a rendered repository's CI: sccache skips incremental builds.
-      CARGO_INCREMENTAL: 0
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          cache_save: ${{ github.ref == 'refs/heads/main' }}
-      # What the rendered repository downloads: its mise tools (Rust through
-      # rustup), the hook environments, and the uv, cargo, sccache, Go, pnpm
-      # and bun caches. The key holds the tool and hook pins, the answer set
-      # and the manifests that produce its lockfiles, then the ISO week: main
-      # saves an entry at most once per pins, manifests and week (0.35 to
-      # 0.9 GB). A run whose key misses restores the newest entry with the
-      # most parts in common.
-      - id: week
-        run: echo "week=$(date -u +%G-W%V)" >>"$GITHUB_OUTPUT"
-      - id: gen
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.local/share/mise/installs
-            ~/.rustup/toolchains
-            ~/.rustup/update-hashes
-            ~/.cache/prek
-            ~/.cache/uv
-            ~/.cache/sccache
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            ~/.cache/golangci-lint
-            ~/.local/share/pnpm/store
-            ~/.bun/install/cache
-          key: gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ hashFiles(format('tests/answers/{0}.yml', matrix.set), 'template/**/*Cargo.toml*', 'template/**/*pyproject.toml*', 'template/**/*package.json*', 'template/**/*go.mod*', 'template/infra/**') }}-${{ steps.week.outputs.week }}
-          restore-keys: |
-            gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ hashFiles(format('tests/answers/{0}.yml', matrix.set), 'template/**/*Cargo.toml*', 'template/**/*pyproject.toml*', 'template/**/*package.json*', 'template/**/*go.mod*', 'template/infra/**') }}-
-            gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-
-            gen-${{ matrix.set }}-${{ runner.os }}-${{ runner.arch }}-
-      # A fixed path, so sccache's entries for the rendered crate hit on the
-      # next run.
-      - run: just test ${{ matrix.set }} "$RUNNER_TEMP/gen/${{ matrix.set }}"
-      - if: ${{ github.ref == 'refs/heads/main' && steps.gen.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.local/share/mise/installs
-            ~/.rustup/toolchains
-            ~/.rustup/update-hashes
-            ~/.cache/prek
-            ~/.cache/uv
-            ~/.cache/sccache
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/go/pkg/mod
-            ~/.cache/go-build
-            ~/.cache/golangci-lint
-            ~/.local/share/pnpm/store
-            ~/.bun/install/cache
-          key: ${{ steps.gen.outputs.cache-primary-key }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    with:
+      parts: '["lang"]'
+      task: lint
+      cache: true
+      timeout-minutes: 10
+
+  # One job per answer set, so the plan can skip the sets a change cannot affect. Each renders the
+  # set and runs the rendered repository's `task ci` (render.yml).
+  generate-rust:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['generate-rust'] }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/render.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+    with:
+      set: rust
+
+  generate-python:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['generate-python'] }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/render.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+    with:
+      set: python
+
+  generate-ts:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['generate-ts'] }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/render.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+    with:
+      set: ts
+
+  generate-go:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['generate-go'] }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/render.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+    with:
+      set: go
+
+  generate-shell:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['generate-shell'] }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/render.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+    with:
+      set: shell
+
+  generate-terraform:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['generate-terraform'] }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/render.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+    with:
+      set: terraform
+
+  generate-everything:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['generate-everything'] }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/render.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+    with:
+      set: everything
 
   # Local: tests `copier update` against a rendered repository.
   update:
-    if: ${{ github.event.pull_request.draft != true }}
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).update }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -150,19 +179,20 @@ jobs:
           restore-keys: |
             uv-copier-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml') }}-
             uv-copier-${{ runner.os }}-${{ runner.arch }}-
-      - run: just test-update test-validators
+      - run: task test-update test-validators
       - if: ${{ github.ref == 'refs/heads/main' && steps.uv.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/uv
           key: ${{ steps.uv.outputs.cache-primary-key }}
 
-  # The only required check: fails on a draft and unless every job passed.
+  # The required check: fails on a draft and unless every selected job passed.
   ci-gate:
     if: ${{ always() }}
-    needs: [lint, generate, update]
+    needs: [plan, lint, lint-all, generate-rust, generate-python, generate-ts, generate-go, generate-shell, generate-terraform, generate-everything, update]
     permissions: {}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@8aeb68ea667aff69bbf8be6d42bab298a31d6041 # v1.9.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     with:
       needs: ${{ toJSON(needs) }}
-      plan-adapter: none
+      plan: ${{ needs.plan.outputs.lanes }}
+      planner: plan

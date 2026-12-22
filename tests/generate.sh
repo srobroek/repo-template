@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders a repository from one answer set and checks it the way its own CI
-# would: `just ci` (every prek hook, `just check`, every test suite), the
+# would: `task ci` (every prek hook, `task check`, every test suite), the
 # staged-secret hook, the default ci-workflows pin, the managed-CI header, and
 # the expectations in tests/expect/<set>.txt.
 #
@@ -51,11 +51,29 @@ copier_clean copy --trust --defaults --vcs-ref HEAD --quiet \
 cd "$dest"
 [ -f .copier-answers.yml ] || fail "no .copier-answers.yml"
 
+log "the prek config holds the ci-workflows baseline settings"
+# presets/prek/base.yaml in ci-workflows: both hook types install, the exclude skips the generated files
+# and keeps the sources, and the ciwf hooks appear only from the tag that has them.
+uvx --quiet --with pyyaml python "$root/tests/prek_baseline.py" .pre-commit-config.yaml "$(grep -rhoE 'ci-workflows/\.github/workflows/[a-z-]+\.yml@[0-9a-f]{40} # v[0-9.]+' .github/workflows | head -n 1 | sed 's/.*# //')" ||
+  fail ".pre-commit-config.yaml does not follow the ci-workflows baseline"
+# The default pin (v3.0.0 or later) renders the ciwf hooks, as checked above. An earlier pin renders none. That
+# branch does not depend on the answers, so one set renders it.
+if [ "$set_name" = shell ]; then
+  v2="$(mktemp -d)"
+  copier_clean copy --trust --defaults --vcs-ref HEAD --quiet --skip-tasks \
+    --data-file "$answers" --data ciwf_version=v2.1.0 "$root" "$v2/render" ||
+    fail "the v2.1.0 render failed"
+  uvx --quiet --with pyyaml python "$root/tests/prek_baseline.py" "$v2/render/.pre-commit-config.yaml" v2.1.0 ||
+    fail "the v2.1.0 render holds ciwf hooks"
+  rm -r "$v2/render"
+  rmdir "$v2"
+fi
+
 log "the ci-workflows pin, its interface and the managed-CI header"
 # The rendered callers pin a real ci-workflows release. Every call must match
 # the interface of the workflow at that commit (inputs, required inputs,
 # secrets and outputs read), pin one commit, and carry its tag as the comment.
-# actionlint, zizmor and pinact check the rest in `just ci` below.
+# actionlint, zizmor and pinact check the rest in `task ci` below.
 uvx --quiet --with pyyaml python "$root/tests/callers.py" .github/workflows ${CIWF_SOURCE:+--source "$CIWF_SOURCE"} ||
   fail "a ci-workflows call does not match the workflow it pins"
 while IFS= read -r f; do
@@ -96,40 +114,18 @@ while IFS= read -r line; do
 done <"$expect"
 python3 "$root/tests/manifests.py" "${manifest_args[@]}" || fail "a manifest does not parse or match"
 
-log "pool routing: one selector per heavy job, min-idle 1, and POOL_FORCE"
-# Every selector asks for one idle runner and skips under POOL_FORCE. A heavy
-# selector routes exactly one job; select-light routes every light job. Each
-# routed job reads its own selector and, under POOL_FORCE, names the pool
-# labels of that selector's class.
-selectors=$(sed -n 's/^  \(select-[a-z0-9-]*\):$/\1/p' <<<"$ci")
-for sel in $selectors; do
-  body=$(sed -n "/^  $sel:/,/^  [a-z]/p" <<<"$ci")
-  idle=$(sed -n 's/^ *min-idle: \([0-9]*\).*/\1/p' <<<"$body")
-  [ "$idle" = 1 ] || fail "$sel min-idle ${idle:-none}, not 1"
-  grep -qF "if: \${{ vars.POOL_FORCE != 'true' && " <<<"$body" || fail "$sel does not skip under POOL_FORCE"
-  routed=$(grep -cE "^    needs: ($sel|\[changes, $sel\])\$" <<<"$ci" || true)
-  [ "$routed" -ge 1 ] || fail "$sel routes no job"
-  if [ "$sel" != select-light ]; then
-    [ "$routed" = 1 ] || fail "$sel routes $routed jobs; a heavy selector routes one"
-    grep -qF 'class: heavy' <<<"$body" || fail "$sel is not a heavy selector"
-  fi
-done
+log "runner routing: no selectors, and CI_RUNNER only in a private repository's routed jobs"
+# select-runner and its pool variables went in ci-workflows v2. A routed job passes the repository
+# variable CI_RUNNER as runs-on (ci-workflows docs/plan.md#runners); a public repository has none. The
+# route: lines of the expectations list every routed job.
+if grep -rnE 'select-runner|POOL_FORCE|BLACKSMITH|RUNNER_SELECT_APP_KEY|runs-on-(light|heavy)' .github scripts; then
+  fail "a runner selector or a pool variable is still referenced"
+fi
 found=()
 while IFS= read -r job; do
   body=$(sed -n "/^  $job:\$/,/^  [a-z]/p" <<<"$ci")
-  sel=$(sed -nE 's/^    needs: (\[changes, )?(select-[a-z0-9-]+)\]?$/\2/p' <<<"$body")
-  [ -n "$sel" ] || continue
-  found+=("$job:$sel")
-  label=pool-x86-large
-  if [ "$sel" = select-light ]; then label=pool-x86; fi
-  forced=$(grep -cE "^ *&& (fromJSON\()?'\[\"self-hosted\",\"linux\",\"x64\",\"$label\"\]'\)?$" <<<"$body" || true)
-  [ "$forced" = 1 ] || fail "$job does not name $label under POOL_FORCE"
-  grep -qF "|| needs.$sel.outputs.runs-on" <<<"$body" || grep -qF "|| fromJSON(needs.$sel.outputs.runs-on" <<<"$body" ||
-    fail "$job does not read the output of $sel"
-  others=$(grep -oE "needs\.select-[a-z0-9-]+\.outputs" <<<"$body" | grep -vxF "needs.$sel.outputs" || true)
-  [ -z "$others" ] || fail "$job reads another selector: $others"
+  if grep -qxF "      runs-on: \${{ vars.CI_RUNNER || '\"ubuntu-latest\"' }}" <<<"$body"; then found+=("$job"); fi
 done < <(sed -n 's/^  \([a-z0-9-]*\):$/\1/p' <<<"$ci")
-# The route: lines of the expectations list every routed job and its selector.
 want=$(printf '%s\n' "${routes[@]}" | sed '/^$/d' | sort)
 got=$(printf '%s\n' "${found[@]}" | sed '/^$/d' | sort)
 [ "$want" = "$got" ] || fail "routed jobs differ from the route: expectations: got [${got//$'\n'/ }], want [${want//$'\n'/ }]"
@@ -173,7 +169,7 @@ uvx --quiet --with pyyaml python "$root/tests/heavy_tier.py" || fail "the heavy 
 python3 "$root/tests/plan_paths.py" .github/workflows/ci.yml || fail "a planner path filter selects the wrong jobs"
 # mise.toml routes cargo through sccache, so the test job must install it.
 if grep -q '^sccache = ' mise.toml; then
-  grep -qF '"tools": "just rust sccache cargo-nextest"' .github/workflows/ci.yml || fail "ci.yml's test-rust does not install sccache (mise.toml)"
+  grep -qF '"tools": "task rust sccache cargo-nextest"' .github/workflows/ci.yml || fail "ci.yml's test-rust does not install sccache (mise.toml)"
 fi
 
 log "setup-repo.sh against a stub gh"
@@ -230,11 +226,31 @@ log "mise install"
 mise trust -q .
 mise install --quiet
 
-log "just --summary"
-mise exec -- just --summary
+log "task --list"
+mise exec -- task --list
 
-log "just ci"
-mise exec -- just ci
+log "task ci"
+mise exec -- task ci
+
+if [ -f .hadolint.yaml ]; then
+  log "hadolint hook: a clean Containerfile passes, USER root (DL3002) fails"
+  # Fixtures live only in this test render, never in the template.
+  printf 'FROM scratch\nUSER nobody\n' >Containerfile
+  git add Containerfile
+  mise exec -- prek run hadolint --files Containerfile >"$scratch/hadolint-clean.log" 2>&1 || {
+    cat "$scratch/hadolint-clean.log"
+    fail "hadolint rejected a clean Containerfile"
+  }
+  grep -qF 'Passed' "$scratch/hadolint-clean.log" || fail "hadolint did not run on a Containerfile"
+  printf 'FROM scratch\nUSER root\n' >Containerfile
+  if mise exec -- prek run hadolint --files Containerfile >"$scratch/hadolint-root.log" 2>&1; then
+    cat "$scratch/hadolint-root.log"
+    fail "hadolint passed USER root"
+  fi
+  grep -qF 'DL3002' "$scratch/hadolint-root.log" || fail "hadolint failed USER root without reporting DL3002"
+  git rm -q -f --cached Containerfile
+  rm Containerfile
+fi
 
 log "gitleaks-staged blocks a staged secret"
 # A GitHub token shape with random characters, built at run time so that this

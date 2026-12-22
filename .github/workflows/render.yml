@@ -1,0 +1,88 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+---
+# Renders one answer set (tests/answers/<set>.yml) with copier and runs the rendered repository's
+# `task ci` (tests/generate.sh). ci.yml calls it once per set, so its plan can skip a set that a
+# change cannot affect. No shared block renders a copier template.
+#
+# Caches: the runs on main save them; pull requests only restore (see ci.yml).
+name: render
+
+on:
+  workflow_call:
+    inputs:
+      set:
+        description: The answer set to render, a name in tests/answers/.
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      # As in a rendered repository's CI: sccache skips incremental builds.
+      CARGO_INCREMENTAL: 0
+      SET: ${{ inputs.set }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      # What the rendered repository downloads: its mise tools (Rust through
+      # rustup), the hook environments, and the uv, cargo, sccache, Go, pnpm
+      # and bun caches. The key holds the tool and hook pins, the answer set
+      # and the manifests that produce its lockfiles, then the ISO week: main
+      # saves an entry at most once per pins, manifests and week (0.35 to
+      # 0.9 GB). A run whose key misses restores the newest entry with the
+      # most parts in common.
+      - id: week
+        run: echo "week=$(date -u +%G-W%V)" >>"$GITHUB_OUTPUT"
+      - id: gen
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/mise/installs
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+            ~/.cache/prek
+            ~/.cache/uv
+            ~/.cache/sccache
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/.local/share/pnpm/store
+            ~/.bun/install/cache
+          key: gen-${{ inputs.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ hashFiles(format('tests/answers/{0}.yml', inputs.set), 'template/**/*Cargo.toml*', 'template/**/*pyproject.toml*', 'template/**/*package.json*', 'template/**/*go.mod*', 'template/infra/**') }}-${{ steps.week.outputs.week }}
+          restore-keys: |
+            gen-${{ inputs.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-${{ hashFiles(format('tests/answers/{0}.yml', inputs.set), 'template/**/*Cargo.toml*', 'template/**/*pyproject.toml*', 'template/**/*package.json*', 'template/**/*go.mod*', 'template/infra/**') }}-
+            gen-${{ inputs.set }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('template/mise.toml.jinja', 'template/.pre-commit-config.yaml.jinja', 'tests/lib.sh') }}-
+            gen-${{ inputs.set }}-${{ runner.os }}-${{ runner.arch }}-
+      # A fixed path, so sccache's entries for the rendered crate hit on the
+      # next run.
+      - run: task test SET="$SET" DEST="$RUNNER_TEMP/gen/$SET"
+      - if: ${{ github.ref == 'refs/heads/main' && steps.gen.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/mise/installs
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+            ~/.cache/prek
+            ~/.cache/uv
+            ~/.cache/sccache
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.cache/golangci-lint
+            ~/.local/share/pnpm/store
+            ~/.bun/install/cache
+          key: ${{ steps.gen.outputs.cache-primary-key }}
