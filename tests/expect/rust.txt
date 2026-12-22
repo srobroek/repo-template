@@ -37,6 +37,7 @@ has:Cargo.toml:debug = "line-tables-only"
 has:Cargo.toml:[profile.dev.package."*"]
 has:.config/nextest.toml:[profile.ci.junit]
 has:Taskfile.yml:NEXTEST_PROFILE
+has:.cargo/config.toml:INSTA_WORKSPACE_ROOT
 # Runner routing: every routed job, nothing more.
 # Test tiers: the plan and heavy jobs, the heavy workflow and the release files.
 ci+types: [opened, synchronize, reopened, ready_for_review]

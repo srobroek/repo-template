@@ -87,8 +87,11 @@ departure from a standard) updates this file in the same PR.
 - `task test-rust` runs `cargo nextest run` and `cargo test --doc`, because
   nextest skips doc tests. `.config/nextest.toml` holds two profiles: `default`
   for local runs, and `ci` for CI, which `Taskfile.yml` selects through
-  `NEXTEST_PROFILE` when the `CI` variable is set. `ci` writes a JUnit report to `target/nextest/ci/junit.xml`
-  and mirrors the ci-workflows nextest preset. No profile retries, and the
+  `NEXTEST_PROFILE` when the `CI` variable is set. `ci` writes a JUnit report to
+  `target/nextest/ci/junit.xml` on the runner and mirrors the ci-workflows
+  nextest preset. The report is not collected: ci-workflows reads a `custom` runner's report
+  only given `junit-path`, and the shared `test.yml` has no such input, so the CI test summary and artifacts
+  hold no Rust results. No profile retries, and the
   pinned CI runner passes no `--retries`. Fix a flaky test or give it a
   per-test override. Never set a global retry.
 - Assert on structured output or on a snapshot, not on parsed text. `insta`
@@ -98,6 +101,9 @@ departure from a standard) updates this file in the same PR.
   diff, or `cargo insta accept` to take them all. An inline snapshot edits the
   test source, so commit that file. A file snapshot writes a `.snap` file, so
   commit it. A stale snapshot fails the CI run, because CI writes no snapshots.
+- `.cargo/config.toml` sets `INSTA_WORKSPACE_ROOT`, so `insta` does not run
+  `cargo metadata` in the first assertion of each test binary. A unit test
+  stays cheap.
 - `mise.toml` pins `cargo-insta` through the `cargo:` backend, which builds it
   from source, because the aqua package has no linux/arm64 build.
 - A crate with a command-line binary can add `snapbox` and `trycmd`.

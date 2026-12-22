@@ -241,9 +241,13 @@ The Rust tests run with `cargo nextest` and `cargo test --doc`. A rendered
 `.config/nextest.toml` holds the `default` and `ci` profiles. Each has a
 `slow-timeout` and no retries. `ci` inherits `default` and mirrors the
 ci-workflows nextest preset. The rendered `Taskfile.yml` sets `NEXTEST_PROFILE`
-to `ci` when the `CI` variable is present, so CI writes a JUnit report to `target/nextest/ci/junit.xml`
-(`[profile.ci.junit]` configures it). A runner that passes `--retries` could
-add merge queue retries. The pinned custom runner does not. Tests use `insta`
+to `ci` when the `CI` variable is present, so the `ci` profile writes a JUnit
+report to `target/nextest/ci/junit.xml` (`[profile.ci.junit]` configures it).
+The report stays on the runner: ci-workflows v3.1.0 reads a `custom` runner's
+report only when given `junit-path`, and `test.yml` has no such input for the
+`custom` runner that calls `task test-rust`, so the CI test summary and the
+`junit-*` artifacts hold no Rust results. A runner that passes `--retries`
+could add merge queue retries. The pinned custom runner does not. Tests use `insta`
 for snapshots (`cargo insta review` blesses a change, see Local development).
 No file sets a cargo target directory: each repository builds into its own
 `target/`.
@@ -340,8 +344,8 @@ Then run `mise exec -- cargo check --tests`, which adds the new entries to
 run with `--locked`, so keep `--locked` in CI: it is what reports the stale
 lockfile.
 
-`tests/update.sh` covers the base sync with a shell project. It does not cover
-a lockfile.
+`tests/update.sh` covers the base sync with a shell project. No test updates a
+Rust project, so none covers `Cargo.lock`.
 
 ## Develop the template
 
