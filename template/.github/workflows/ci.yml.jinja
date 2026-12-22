@@ -67,6 +67,8 @@
 {%- if l in ['rust', 'python', 'ts', 'go'] %}{% set ns.routed = ns.routed + ['test-' ~ l] %}{% endif %}
 {%- endfor %}
 {%- if docs_site %}{% set ns.planned = ns.planned + ['docs'] %}{% endif %}
+{%- if hygiene != 'off' %}{% set ns.routed = ns.routed + ['hygiene'] %}{% endif %}
+{%- if hygiene == 'gate' %}{% set ns.jobs = ns.jobs + ['hygiene'] %}{% endif %}
 {%- set always_jobs = ns.jobs %}
 {#- Staged runs (the `stages` answer): the plan keys that run after the fast gate.
     The heavy tier is slow by rule. A repository adds its integration, sharded
@@ -279,6 +281,26 @@ jobs:
     uses: {{ ctx.uses('secrets-scan') }}
     with:
       sarif: false
+{%- if hygiene != 'off' %}
+
+  # Dead code, unused dependencies, duplication and complexity (hygiene.yml).
+{%- if hygiene == 'gate' %}
+  # `gate`: ci-gate waits for it, and `enforce` names the checks that fail it.
+{%- else %}
+  # `report`: it fails on nothing (no check is enforced) and ci-gate does not wait for it.
+{%- endif %}
+  hygiene:
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('hygiene') }}
+    with:
+      cache: true
+{%- if ctx.hygiene_enforce %}
+      enforce: {{ ctx.hygiene_enforce }}
+{%- endif %}
+{{- runner_input('hygiene') }}
+{%- endif %}
 {#- setup-ci installs the project of every lockfile at the root: pnpm, bun, uv
     and go.mod. A job that installs (Python, TypeScript) therefore needs the
     package managers of every such language the repository has; the other jobs
@@ -309,6 +331,9 @@ jobs:
       setup: '{"tools": "{{ tl.v | join(' ') }}", "cache-save": "trusted"}'
 {%- elif l == 'go' %}
       runner: go
+      # Random test order, so order dependence shows up. The flag goes to `go test` and
+      # leaves the developer's GOFLAGS alone. Locally: `go test -shuffle=on ./...`.
+      args: -shuffle=on
       setup: '{"tools": "go", "install": "none", "cache-save": "trusted"}'
 {%- elif l == 'shell' %}
       # The shell and Terraform tests have no native runner: the recipe is the contract.

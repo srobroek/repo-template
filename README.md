@@ -74,6 +74,7 @@ and prints the command to run later.
 | `license` | Apache-2.0, MIT, MPL-2.0, AGPL-3.0-only, GPL-3.0-only | Apache-2.0 |
 | `profile` | light, standard. Asked for private repositories only; the light profile suits GitHub Free (see [The light profile](#the-light-profile)) | light for a user account, standard for an organization |
 | `stages` | fast jobs first, slow jobs only when the fast stage passes (see [Stages](#stages)) | no |
+| `hygiene` | `off`, `report` or `gate`: a `hygiene` job (dead code, unused dependencies, duplication, complexity: [hygiene.md](https://github.com/sjors-agentic/ci-workflows/blob/v3.1.0/docs/hygiene.md)) in `ci.yml` and `nightly.yml`. `report` fails on nothing. `gate` enforces `shear`, `vulture`, `deptry` and `knip` for the languages present (`knip` with pnpm only: the shared workflow installs no Bun, so with a `bun.lock` it would error before it looks at the code) and adds the job to the `ci-gate` needs. A pull request from a fork skips `knip` and `deptry`, and a skipped check does not fail the verdict: a public personal repository has no merge queue to run them again before merge. `deadcode` stays off, because it flags a library's exported functions | report |
 | `docs_site` | a MkDocs site on GitHub Pages | no |
 | `containerfile` | a hadolint baseline: `.hadolint.yaml` and the hook. It renders no Containerfile | no |
 | `require_rc` | release candidates gate every release; the heavy tier runs in the candidate's run, not on the release PR | no (public repositories only) |
@@ -294,6 +295,13 @@ days.
   - the `quarantine` marker, with `--strict-markers` on.
 - `task ts-install` runs `pnpm install --frozen-lockfile --prefer-offline`.
   `tsconfig.json` writes incremental build info to `node_modules/.cache/tsc/`.
+- `copier update` changes `package.json` but never the lockfile (the post-copy
+  task writes lockfiles on `copier copy` only), and `ts-install` uses
+  `--frozen-lockfile`. When an update adds a dependency (`fast-check`,
+  `@fast-check/vitest`), CI fails until the project refreshes its lock: run
+  `pnpm install --lockfile-only` (pnpm) or `bun install --lockfile-only`
+  (Bun), and commit the lockfile with the update. `tests/update.sh` covers this
+  update path for both package managers.
 
 ## Repository settings
 

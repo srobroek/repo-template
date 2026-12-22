@@ -24,10 +24,10 @@ departure from a standard) updates this file in the same PR.
 | Python | uv (`UV_COMPILE_BYTECODE=1`), hatchling, pytest{% if ctx.pytest_defaults %} (plugins: see "Python tests"){% endif %}, pyright, ruff (prek hook) | `mise.toml`, `pyproject.toml`, `uv.lock`, `.pre-commit-config.yaml` |
 {%- endif %}
 {%- if ctx.ts %}
-| TypeScript | {{ ts_package_manager }}, {{ 'vitest' if ctx.pnpm else 'bun test' }}, Biome (prek hook) | `mise.toml`, `package.json`, `.pre-commit-config.yaml` |
+| TypeScript | {{ ts_package_manager }}, {{ 'vitest (junit reporter in vitest.config.ts)' if ctx.pnpm else 'bun test' }}, fast-check, Biome (prek hook) | `mise.toml`, `package.json`, `.pre-commit-config.yaml` |
 {%- endif %}
 {%- if ctx.go %}
-| Go | go, golangci-lint | `mise.toml`, `go.mod` |
+| Go | go (CI runs `go test -shuffle=on`: random test order), golangci-lint | `mise.toml`, `go.mod` |
 {%- endif %}
 {%- if ctx.shell %}
 | Shell | bash, bats; shellcheck and shfmt (prek hooks) | `mise.toml`, `.pre-commit-config.yaml` |
@@ -43,6 +43,13 @@ departure from a standard) updates this file in the same PR.
 | Releases | release-please through the org release App{{ '; a release candidate gates each release' if require_rc else '' }} | `release-please-config.json`, `.github/release-families.yml` |
 | Dependencies | Renovate, shared preset | `renovate.json` |
 | Licence data | REUSE | `REUSE.toml`, `LICENSES/` |
+{%- if ctx.ts %}
+
+After `copier update` adds a dependency to `package.json`, refresh the lockfile
+and commit it with the update: `{{ 'pnpm install --lockfile-only' if ctx.pnpm else 'bun install --lockfile-only' }}`.
+Update never writes lockfiles, and CI installs with `--frozen-lockfile`, so a
+stale lock fails the install.
+{%- endif %}
 
 ## Layout
 
@@ -165,6 +172,17 @@ departure from a standard) updates this file in the same PR.
   public repositories
   ([runners](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/plan.md#runners)).
 {%- endif %}
+{%- if hygiene != 'off' %}
+- `hygiene` (`ci.yml`, and `nightly.yml` on a whole-repository run): dead code, unused dependencies, duplication and complexity
+  ([hygiene.md](https://github.com/sjors-agentic/ci-workflows/blob/{{ ciwf_version }}/docs/hygiene.md)).
+{%- if hygiene == 'gate' %}
+  `ci-gate` waits for it. {{ ('It fails on ' ~ ctx.hygiene_enforce ~ ' findings (`enforce` in both files); `jscpd` and `lizard` only report.') if ctx.hygiene_enforce else 'No language here has an enforced check, so it only reports.' }}{{ ' `knip` only reports here: the shared workflow installs no Bun, and it runs `bun install` before `knip`.' if ctx.bun else '' }}{%- if ctx.public %}
+  A pull request from a fork skips `knip` and `deptry`, and a skipped check does not fail the verdict.{{ ' The merge queue runs the job again on the merge group.' if ctx.merge_queue else ' This repository has no merge queue to run them again before merge, so review a fork change for unused code and dependencies yourself.' }}
+{%- endif %}
+{%- else %}
+  It reports and fails on nothing, because no check is enforced, and `ci-gate` does not wait for it. To gate it, answer `hygiene` as `gate` in `copier update`.
+{%- endif %}
+{%- endif %}
 - `nightly.yml`: the full supply-chain audit, the security scan and the
   history secret scan{{ ', plus CodeQL and the SARIF upload' if ctx.public else '' }}{{ ', every Monday' if ctx.light else '' }}.{{ '' if ctx.light else ' Its `since`, `plan` and `heavy` jobs run the heavy\n  tier on a night with new commits; the audits never wait for them.' }}
 - `heavy.yml`: the heavy test tier, called by `ci.yml`{{ '' if ctx.light else ', `nightly.yml`' }}{{ ' and `release.yml`' if require_rc else '' }}.
@@ -264,6 +282,93 @@ run `uv lock` and commit `uv.lock`: `copier update` cannot refresh it.
 - **Bytecode:** `mise.toml` exports `UV_COMPILE_BYTECODE=1`, so `uv sync` compiles
   bytecode and the first import in a fresh venv starts faster. Export it in your
   own shell for a direct `uv sync`.
+{%- endif %}
+
+## Writing tests
+
+- Assert on structured output: call the code, or run the command with
+  `--json`, and compare fields. Never parse stdout text. For output too big to
+  compare by field, use a snapshot and read its diff in review.
+{%- if ctx.rust or ctx.python or ctx.ts or ctx.go %}
+- Re-bless snapshots with one command, then read the diff before you commit:
+{%- endif %}
+{%- if ctx.rust %}
+  - Rust: with `insta` and the `cargo-insta` CLI installed,
+    `cargo insta review`.
+{%- endif %}
+{%- if ctx.python %}
+  - Python: with inline-snapshot installed,
+    `uv run pytest --inline-snapshot=fix`. With syrupy installed,
+    `uv run pytest --snapshot-update`.
+{%- endif %}
+{%- if ctx.ts %}
+  - TypeScript: {{ '`pnpm exec vitest run -u`' if ctx.pnpm else '`bun test --update-snapshots`' }}.
+{%- endif %}
+{%- if ctx.go %}
+  - Go: golden files under `testdata/`, rewritten by `go test -update`. The
+    test declares the `-update` flag.
+{%- endif %}
+- A unit test runs in 10 ms or less. Make it faster (fake the I/O, share no
+  setup) or move it to the heavy tier (`task test-heavy`). A timeout on a test
+  or on the CI job catches a hang. It is not a budget for the unit tests.
+- Test the project's behavior. Do not write a test of a test helper, a fixture
+  or the framework (for example, one that asserts that a frozen clock is
+  frozen). If a helper needs a test, it is project code, and its test goes
+  through the code that uses it.
+- Never `sleep` to wait for readiness. Wait on a condition with a deadline.
+  Fail with a message when the deadline passes.
+- Do not read the real clock in a test. Use a clock library or an injected
+  clock{{ ':' if (ctx.rust or ctx.python or ctx.ts or ctx.go) else '.' }}
+{%- if ctx.go %}
+  - Go: `testing/synctest`.
+{%- endif %}
+{%- if ctx.python %}
+  - Python: with time-machine installed, freeze or move time with its
+    `time_machine.travel`.
+{%- endif %}
+{%- if ctx.ts %}
+  - TypeScript: {{ 'vitest fake timers (`vi.useFakeTimers`)' if ctx.pnpm else '`setSystemTime` from `bun:test`' }}.
+{%- endif %}
+{%- if ctx.rust %}
+  - Rust: pass the clock in as a parameter.
+{%- endif %}
+- Flaky tests: never retry locally or inside a test. CI retries only in the
+  merge queue, as a stopgap, and every retried test needs a bead. To
+  quarantine a test you cannot fix at once, tag it `quarantine` and put the
+  bead id in the reason{{ ':' if (ctx.rust or ctx.python or ctx.ts or ctx.go) else '.' }}
+{%- if ctx.python %}
+  - Python: `@pytest.mark.quarantine(reason="<bead id>: ...")`. Tagging does
+    not skip the test. In `[tool.pytest.ini_options]`, add to the lists that
+    are already there. Never replace them: `addopts` may hold
+    `--strict-markers` and the socket guard (`--disable-socket`), and
+    `markers` may hold other registrations. Append the marker to `markers`
+    (skip this if the list already has `quarantine`), and append `"-m"` and
+    `"not quarantine"` to `addopts`. Add the list if the project has none.
+    Run the quarantined tests on purpose with `uv run pytest -m quarantine`.
+
+    ```toml
+    [tool.pytest.ini_options]
+    addopts = [
+      # ...the entries that are already there...
+      "-m",
+      "not quarantine",
+    ]
+    markers = [
+      # ...the registrations that are already there...
+      "quarantine: tracked by a bead",
+    ]
+    ```{{ '\n' if (ctx.rust or ctx.ts or ctx.go) else '' }}
+{%- endif %}
+{%- if ctx.rust %}
+  - Rust: `#[ignore = "quarantine <bead id>: ..."]`. Run the ignored tests
+    on purpose with `cargo nextest run --run-ignored ignored-only`.
+{%- endif %}
+{%- if ctx.ts %}
+  - TypeScript: `test.skip("quarantine <bead id>: ...")`.
+{%- endif %}
+{%- if ctx.go %}
+  - Go: put the test in a file that starts with `//go:build quarantine`.
+    Name the bead id in a comment. `go test -tags quarantine` runs it.
 {%- endif %}
 
 ## Releases

@@ -165,6 +165,27 @@ if grep -q '^  changes:' <<<"$ci"; then
     grep -vx -e changes -e fast-gate | jq -Rsc 'split("\n") | map(select(. != "")) | sort')
   [ "$planned" = "$gated" ] || fail "plan keys $planned differ from the gated jobs $gated"
 fi
+# The hygiene answer renders the job in ci.yml and nightly.yml, or in neither.
+if grep -q '^  hygiene:' <<<"$ci"; then ci_hygiene=true; else ci_hygiene=false; fi
+if grep -q '^  hygiene:' .github/workflows/nightly.yml; then nightly_hygiene=true; else nightly_hygiene=false; fi
+[ "$ci_hygiene" = "$nightly_hygiene" ] || fail "the hygiene job is in one of ci.yml and nightly.yml only"
+# ci-gate waits for the hygiene job if and only if the answer is `gate`.
+hygiene_answer=$(sed -n 's/^hygiene: *//p' .copier-answers.yml | tr -d "'\"")
+gate_needs=$(sed -n '/^  ci-gate:/,$s/^    needs: \[\(.*\)\]$/\1/p' <<<"$ci" | tr -d ' ' | tr ',' '\n')
+case "$hygiene_answer" in
+  gate)
+    $ci_hygiene || fail "hygiene: gate renders no hygiene job"
+    grep -qx hygiene <<<"$gate_needs" || fail "hygiene: gate, but ci-gate does not wait for the hygiene job"
+    ;;
+  report)
+    $ci_hygiene || fail "hygiene: report renders no hygiene job"
+    ! grep -qx hygiene <<<"$gate_needs" || fail "hygiene: report, but ci-gate waits for the hygiene job"
+    ;;
+  off)
+    ! $ci_hygiene || fail "hygiene: off, but ci.yml has a hygiene job"
+    ;;
+  *) fail "no hygiene answer in .copier-answers.yml: '$hygiene_answer'" ;;
+esac
 uvx --quiet --with pyyaml python "$root/tests/heavy_tier.py" || fail "the heavy tier or the release workflows are inconsistent"
 python3 "$root/tests/plan_paths.py" .github/workflows/ci.yml || fail "a planner path filter selects the wrong jobs"
 # mise.toml routes cargo through sccache, so the test job must install it.
