@@ -146,7 +146,8 @@ jobs:
         env:
           LANES: ${{ needs.plan.outputs.lanes }}
         run: |
-          set -uo pipefail
+          # The default shell is `bash -e`: switch -e off, because a failed `wait` must not end the script.
+          set +e -uo pipefail
           sets=$(jq -r 'to_entries[] | select((.key | startswith("generate-")) and .value == true) | .key | ltrimstr("generate-")' <<<"$LANES") || exit 1
           if [ -z "$sets" ]; then
             echo "::error::no answer set selected: the plan has no generate-* lane set to true"
@@ -169,8 +170,8 @@ jobs:
           failed=""
           printf '### generate\n\n| answer set | result | seconds |\n| --- | --- | ---: |\n' >> "$GITHUB_STEP_SUMMARY"
           for answer in $sets; do
-            wait "${pids[$answer]}"
-            status=$?
+            status=0
+            wait "${pids[$answer]}" || status=$?
             echo "::group::$answer (exit $status)"
             cat "$logs/$answer.log"
             echo "::endgroup::"
