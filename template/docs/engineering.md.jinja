@@ -208,6 +208,13 @@ departures".
   - Go: golden files under `testdata/`, rewritten by `go test -update`. The
     test declares the `-update` flag.
 {%- endif %}
+- A unit test runs in 10 ms or less. Make it faster (fake the I/O, share no
+  setup) or move it to the heavy tier (`task test-heavy`). A timeout on a test
+  or on the CI job catches a hang. It is not a budget for the unit tests.
+- Test the project's behavior. Do not write a test of a test helper, a fixture
+  or the framework (for example, one that asserts that a frozen clock is
+  frozen). If a helper needs a test, it is project code, and its test goes
+  through the code that uses it.
 - Never `sleep` to wait for readiness. Wait on a condition with a deadline.
   Fail with a message when the deadline passes.
 - Do not read the real clock in a test. Use a clock library or an injected
@@ -231,10 +238,26 @@ departures".
   bead id in the reason{{ ':' if (ctx.rust or ctx.python or ctx.ts or ctx.go) else '.' }}
 {%- if ctx.python %}
   - Python: `@pytest.mark.quarantine(reason="<bead id>: ...")`. Tagging does
-    not skip the test. In `[tool.pytest.ini_options]`, register the marker
-    with `markers = ["quarantine: tracked by a bead"]` and exclude it from
-    the default run with `addopts = "-m 'not quarantine'"`. Run the
-    quarantined tests on purpose with `uv run pytest -m quarantine`.
+    not skip the test. In `[tool.pytest.ini_options]`, add to the lists that
+    are already there. Never replace them: `addopts` may hold
+    `--strict-markers` and the socket guard (`--disable-socket`), and
+    `markers` may hold other registrations. Append the marker to `markers`
+    (skip this if the list already has `quarantine`), and append `"-m"` and
+    `"not quarantine"` to `addopts`. Add the list if the project has none.
+    Run the quarantined tests on purpose with `uv run pytest -m quarantine`.
+
+    ```toml
+    [tool.pytest.ini_options]
+    addopts = [
+      # ...the entries that are already there...
+      "-m",
+      "not quarantine",
+    ]
+    markers = [
+      # ...the registrations that are already there...
+      "quarantine: tracked by a bead",
+    ]
+    ```{{ '\n' if (ctx.rust or ctx.ts or ctx.go) else '' }}
 {%- endif %}
 {%- if ctx.rust %}
   - Rust: `#[ignore = "quarantine <bead id>: ..."]`. Run the ignored tests
