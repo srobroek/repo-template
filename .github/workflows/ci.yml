@@ -155,9 +155,19 @@ jobs:
           fi
           logs="$RUNNER_TEMP/generate-logs"
           mkdir -p "$logs"
+          # Task clones a remote Taskfile into ~/.cache/task, and two clones of the same ref at once collide
+          # ("failed to clone repository ... exited with 128"). Each set gets its own XDG_CACHE_HOME, which links
+          # every other cache directory (uv, prek, sccache, go-build, golangci-lint) to the shared one.
+          mkdir -p "$HOME/.cache/uv" "$HOME/.cache/prek" "$HOME/.cache/sccache" "$HOME/.cache/go-build" "$HOME/.cache/golangci-lint"
           declare -A pids
           for answer in $sets; do
+            xdg="$RUNNER_TEMP/xdg/$answer"
+            mkdir -p "$xdg"
+            for shared in "$HOME/.cache"/*; do
+              [ "$(basename "$shared")" = task ] || ln -sfn "$shared" "$xdg/$(basename "$shared")"
+            done
             (
+              export XDG_CACHE_HOME="$xdg"
               start=$SECONDS
               task test SET="$answer" DEST="$RUNNER_TEMP/gen/$answer"
               status=$?
