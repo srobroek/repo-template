@@ -9,7 +9,21 @@ dynamic = ["version"]
 dependencies = []
 
 [dependency-groups]
+{%- if ctx.pytest_defaults %}
+dev = [
+  "inline-snapshot==0.38.0",
+  "pyright[nodejs]==1.1.414",
+  "pytest==9.2.0",
+  "pytest-randomly==5.1.0",
+  "pytest-socket==0.8.1",
+  "pytest-timeout==2.4.0",
+  "pytest-xdist==3.9.0",
+  "syrupy==7.0.4",
+  "time-machine==3.6.0",
+]
+{%- else %}
 dev = ["pyright[nodejs]==1.1.414", "pytest==9.2.0"]
+{%- endif %}
 
 [build-system]
 requires = ["hatchling==1.33.0"]
@@ -35,5 +49,27 @@ extend = ".config/ciwf/ruff.toml"
 include = ["src", "tests"]
 typeCheckingMode = "strict"
 
+{% if ctx.pytest_defaults -%}
+# Test defaults. The tests run serially and in random order (pytest-randomly;
+# `-p no:randomly` turns it off). Parallel runs are opt-in: `-n auto --dist
+# loadgroup` (pytest-xdist). The socket guard blocks network calls but allows
+# unix sockets, which asyncio needs; mark an integration test with
+# `@pytest.mark.enable_socket`. The hang guard uses the thread method: when the
+# timer fires it dumps the stacks and exits the test process. The CI job timeout
+# is the backstop.
+{% endif -%}
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+{%- if ctx.pytest_defaults %}
+addopts = [
+  "--strict-markers",
+  "--strict-config",
+  "--disable-socket",
+  "--allow-unix-socket",
+]
+timeout = 60
+timeout_method = "thread"
+markers = [
+  "quarantine: a known flaky test; the owner and the issue go in the reason",
+]
+{%- endif %}

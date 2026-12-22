@@ -1,0 +1,7 @@
+# serializer version: 1
+# name: test_file_snapshot
+  list([
+    'Hello, ada!',
+    'Hello, grace!',
+  ])
+# ---

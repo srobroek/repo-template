@@ -1,0 +1,16 @@
+"""Sample tests for the snapshot defaults. Replace them with your own."""
+
+import inline_snapshot
+from syrupy.assertion import SnapshotAssertion
+
+from {{ python_package }} import greeting
+
+
+def test_inline_snapshot() -> None:
+    # `pytest --inline-snapshot=fix` rewrites the literal when the output changes.
+    assert greeting("world") == inline_snapshot.snapshot("Hello, world!")
+
+
+def test_file_snapshot(snapshot: SnapshotAssertion) -> None:
+    # `pytest --snapshot-update` rewrites tests/samples/__snapshots__/.
+    assert [greeting(name) for name in ("ada", "grace")] == snapshot

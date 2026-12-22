@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # `copier update` refreshes the shared bases and keeps the repository's own
 # settings: render, customise the root config, change the template's base,
-# update, then check both edits survive.
+# update, then check both edits survive. A Python project made before the
+# test defaults gets neither the new pyproject.toml nor the sample tests.
 #
 # Usage: tests/update.sh
 set -euo pipefail
@@ -108,5 +109,90 @@ grep -qF '.cache/' "$dest/.config/ciwf/gitleaks.toml" || fail "the base was not 
 grep -qF 'repository fixture' "$dest/.gitleaks.toml" || fail "the repository's allowlist was lost"
 if grep -q '\.rej$' < <(git -C "$dest" ls-files -mo --exclude-standard); then
   fail "copier update left conflicts"
+fi
+# An existing Python project, made before the test defaults. Template v0 is
+# the working tree without the `python_test_defaults` question (its pyproject.toml
+# then renders without the new dependencies and pytest settings, and no sample
+# tests are rendered); v1 is the working tree. The project adds a dependency of
+# its own and commits its uv.lock. The update also renames the import package.
+# It must keep the project's dependencies, uv.lock and tests, add neither the
+# defaults nor the sample tests, and still move the package path in
+# pyproject.toml. A second update then adopts the defaults on request.
+py_tpl=$scratch/py-template
+py_dest=$scratch/py-repo
+mkdir -p "$py_tpl"
+git -C "$root" ls-files -z --cached --others --exclude-standard |
+  (cd "$root" && xargs -0 cp --parents -t "$py_tpl")
+git -C "$py_tpl" init -q -b main
+python3 - "$py_tpl/copier.yml" <<'PY'
+import re
+import sys
+
+path = sys.argv[1]
+text = open(path).read()
+text, n = re.subn(r"python_test_defaults:\n.*?(?=\nlicense:)", "", text, flags=re.S)
+assert n == 1
+open(path, "w").write(text)
+PY
+! grep -qF 'python_test_defaults' "$py_tpl/copier.yml" || fail "template v0 still asks python_test_defaults"
+git -C "$py_tpl" add -A
+commit "$py_tpl" "template v0"
+
+copier copy --trust --defaults --skip-tasks --quiet \
+  --data-file "$root/tests/answers/python.yml" "$py_tpl" "$py_dest"
+git -C "$py_dest" init -q -b main
+! grep -qF 'pytest-xdist' "$py_dest/pyproject.toml" || fail "the v0 render has the new test dependencies"
+! grep -qF -e '--disable-socket' -e 'timeout' "$py_dest/pyproject.toml" || fail "the v0 render has the new pytest settings"
+[ ! -e "$py_dest/tests/samples" ] || fail "the v0 render has the sample tests"
+sed -i.bak 's/^dependencies = \[\]$/dependencies = ["tomli-w==1.2.0"]/' "$py_dest/pyproject.toml"
+rm "$py_dest/pyproject.toml.bak"
+grep -qF 'tomli-w==1.2.0' "$py_dest/pyproject.toml" || fail "the project dependency was not added"
+# Skipped with a notice when uv is missing, as the copy task does.
+have_uv=false
+if command -v uv >/dev/null 2>&1; then
+  have_uv=true
+  (cd "$py_dest" && uv lock --quiet)
+else
+  echo "update: uv is not installed; skipped the Python lockfile and test checks" >&2
+fi
+git -C "$py_dest" add -A
+commit "$py_dest" "render"
+if $have_uv; then
+  cp "$py_dest/uv.lock" "$scratch/uv.lock.committed"
+fi
+
+git -C "$root" ls-files -z --cached --others --exclude-standard |
+  (cd "$root" && xargs -0 cp --parents -t "$py_tpl")
+git -C "$py_tpl" add -A
+commit "$py_tpl" "template v1"
+
+(cd "$py_dest" && copier update --trust --defaults --skip-tasks --quiet --data python_package=renamed_pkg)
+
+grep -qF 'python_test_defaults: false' "$py_dest/.copier-answers.yml" || fail "an existing project did not default to no test defaults"
+! grep -qF 'pytest-xdist' "$py_dest/pyproject.toml" || fail "update added the test dependencies"
+! grep -qF -e '--disable-socket' -e 'timeout' "$py_dest/pyproject.toml" || fail "update added the pytest settings"
+grep -qF 'tomli-w==1.2.0' "$py_dest/pyproject.toml" || fail "update dropped the project's dependency"
+[ "$(grep -cF 'src/renamed_pkg' "$py_dest/pyproject.toml")" = 2 ] || fail "update did not move the package path in pyproject.toml"
+! grep -qF 'demo_lib' "$py_dest/pyproject.toml" || fail "pyproject.toml still names the old package"
+[ -f "$py_dest/src/renamed_pkg/__init__.py" ] || fail "update did not rename the package"
+[ ! -e "$py_dest/tests/samples" ] || fail "update added the sample tests"
+if grep -q '\.rej$' < <(git -C "$py_dest" ls-files -mo --exclude-standard); then
+  fail "copier update left conflicts in the Python project"
+fi
+if $have_uv; then
+  cmp -s "$scratch/uv.lock.committed" "$py_dest/uv.lock" || fail "update changed the project's uv.lock"
+  (cd "$py_dest" && uv run --frozen --quiet pytest -q) || fail "the project's tests fail after the update"
+fi
+
+# The project asks for the defaults: they arrive with the sample tests, and the
+# project refreshes uv.lock itself.
+git -C "$py_dest" add -A
+commit "$py_dest" "update"
+(cd "$py_dest" && copier update --trust --defaults --skip-tasks --quiet --vcs-ref HEAD --data python_test_defaults=true)
+grep -qF 'pytest-xdist' "$py_dest/pyproject.toml" || fail "the opt-in update did not add the test dependencies"
+grep -qF 'tomli-w==1.2.0' "$py_dest/pyproject.toml" || fail "the opt-in update dropped the project's dependency"
+[ -f "$py_dest/tests/samples/snapshot_samples_test.py" ] || fail "the opt-in update did not add the sample tests"
+if $have_uv; then
+  (cd "$py_dest" && uv lock --quiet && uv run --frozen --quiet pytest -q) || fail "the project's tests fail after it adopts the defaults"
 fi
 echo "update: passed"

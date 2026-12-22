@@ -277,6 +277,22 @@ days.
 - `task python-install` runs `uv sync --frozen`. `task check-python` runs
   it, then `uv lock --check`, then pyright. `pyproject.toml` sets
   `python-downloads = "manual"`, so uv uses the Python that mise installs.
+- A new Python project gets these pytest defaults, pinned in `pyproject.toml`
+  (answer `python_test_defaults`, default yes on a copy). **`copier update` of
+  a project made before them defaults the answer to no**: it adds no
+  dependencies, settings or sample tests, while answer-derived values such as
+  the package path in `pyproject.toml` still update. To adopt them, answer yes
+  (`copier update --trust --data python_test_defaults=true`), then run
+  `uv lock` and commit `uv.lock`. An ordinary `_tasks` entry cannot refresh
+  `uv.lock` safely: copier runs it before it re-applies the project's own
+  edits. The defaults:
+  - pytest-xdist, opt-in with `-n auto --dist loadgroup`.
+  - pytest-randomly.
+  - pytest-timeout (60 s, thread method).
+  - pytest-socket, which blocks the network and allows unix sockets
+    (`@pytest.mark.enable_socket` opts out).
+  - time-machine, inline-snapshot and syrupy.
+  - the `quarantine` marker, with `--strict-markers` on.
 - `task ts-install` runs `pnpm install --frozen-lockfile --prefer-offline`.
   `tsconfig.json` writes incremental build info to `node_modules/.cache/tsc/`.
 - `copier update` changes `package.json` but never the lockfile (the post-copy
