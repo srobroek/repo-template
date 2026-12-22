@@ -49,3 +49,4 @@ ci+/hygiene.yml@
 ci-enforce:
 has:.github/workflows/nightly.yml:/hygiene.yml@
 has:.github/workflows/ci.yml:args: -shuffle=on
+ZZ-forced-fault-line
