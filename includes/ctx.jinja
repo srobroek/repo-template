@@ -8,6 +8,8 @@
 {%- set go = 'go' in languages -%}
 {%- set shell = 'shell' in languages -%}
 {%- set terraform = 'terraform' in languages -%}
+{#- A language whose package manager builds a package: `task package-check` lists its contents. -#}
+{%- set packaged = rust or ts or python -%}
 {%- set pnpm = ts and ts_package_manager == 'pnpm' -%}
 {%- set bun = ts and ts_package_manager == 'bun' -%}
 {%- set tf = (iac_tool if terraform else '') | replace('opentofu', 'tofu') -%}

@@ -80,7 +80,10 @@ stale lock fails the install.
 | `task setup` | installs the pinned tools and the git hooks |
 | `task hooks` | installs the git hooks only: pre-commit and commit-msg |
 | `task lint` | every prek hook on every file |
-| `task check` | project-wide checks (compilers, type checkers); CI's shared lint runs it |
+| `task check` | project-wide checks (compilers, type checkers{{ ', the package contents' if ctx.packaged else '' }}); CI's shared lint runs it |
+{%- if ctx.packaged %}
+| `task package-check` | fails when a package would ship an agent, planning, CI or secret path |
+{%- endif %}
 | `task test` | every test suite |
 | `task test-heavy` | the heavy test tier, T3 (suites that a pull request cannot afford); `test` and `ci` skip it |
 | `task ci` | `lint`, `check` and `test` |
@@ -125,6 +128,31 @@ stale lock fails the install.
 - `[profile.dev]` keeps line tables only, and `[profile.dev.package."*"]` keeps
   no debug info for dependencies. Set `CARGO_PROFILE_DEV_DEBUG=true` to debug
   locals.
+{%- endif %}
+{%- if ctx.packaged %}
+
+## What a package ships
+
+A package carries an explicit allowlist, so a new directory never ships by default. The agent and planning
+directories (`.agents/`, `.claude/`, `.codex/`, `.specify/`, `specs/`, `.beads/`, `AGENTS.md`) stay tracked in git on purpose.
+The allowlist is what keeps them out of a published package.
+{{ '' }}
+{%- if ctx.rust %}
+- Rust: `include` in `Cargo.toml`. The crate has `publish = false`, so the list takes effect once you publish.
+  Add `/build.rs`, `/benches/**` or `/examples/**` when the crate has them, and any file that `include_str!` reads.
+{%- endif %}
+{%- if ctx.ts %}
+- TypeScript: `files` in `package.json`. It lists `src` because the project has no build step (`noEmit`). When you add
+  one, replace `src` with the output directory.
+{%- endif %}
+{%- if ctx.python %}
+- Python: `only-include` of `[tool.hatch.build.targets.sdist]` in `pyproject.toml`. The wheel ships only the package under `src/`.
+{%- endif %}
+
+`task package-check` lists what each package would hold and fails on a path of the deny-list (the `deny` pattern in the
+task: agent and planning directories, `.github/`, `specs/` at the package root, `AGENTS.md`, `CLAUDE.md`, `.env*`,
+`.mcp.json`). It names the paths and nothing else. It fails too when a package has no listing or `grep` cannot run. `task check` runs it, so CI does too. To ship a new path, add it to the allowlist
+above; never remove a path from the deny-list to get past the check.
 {%- endif %}
 
 ## CI

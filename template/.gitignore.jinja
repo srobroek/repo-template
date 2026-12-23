@@ -6,6 +6,21 @@
 
 # Task's cache of the shared tasks
 .task/
+
+# Local agent and editor state: machine-local, never tracked. The agent and
+# planning directories (.claude/, .agents/, .codex/, .specify/, specs/,
+# .beads/, AGENTS.md) stay tracked; a package ships an allowlist instead.
+.claude/settings.local.json
+.pi-lens/
+.direnv/
+apm_modules/
+.idea/
+.vscode/
+
+# Package build output
+*.crate
+*.tgz
+/package/
 {%- if ctx.rust %}
 
 # Rust

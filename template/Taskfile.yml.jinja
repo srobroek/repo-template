@@ -26,7 +26,7 @@ includes:
     taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref={{ ciwf_version }}
     flatten: true
     # Replaced below.
-    excludes: [test-heavy]
+    excludes: [test-heavy{{ ', check' if ctx.packaged else '' }}]
 {%- for l in ctx.test_languages %}
   {{ l }}:
     taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/{{ 'ts-bun' if l == 'ts' and ctx.bun else l }}.yml?ref={{ ciwf_version }}
@@ -54,6 +54,56 @@ tasks:
     desc: The heavy test tier, T3. Put the commands of the heavy suites here.
     cmds:
       - echo "no heavy suites yet"
+{%- if ctx.packaged %}
+
+  check:
+    desc: Project-wide checks that take no file list, for each language in LANGS, and the package contents.
+    cmds:
+      - for: {var: LANGS}
+        task: 'check-{% raw %}{{.ITEM}}{% endraw %}'
+      - task: package-check
+
+  package-check:
+    desc: Fail when a package would ship an agent, planning, CI or secret path (see "What a package ships" in docs/engineering.md).
+    cmds:
+      - |
+        # The deny-list is set here, never read from the environment or a task variable. Every path of a
+        # package listing (the sdist's name-version/ wrapper stripped) is matched: the hidden agent
+        # directories, apm_modules and .env* at any depth, specs/ at the package root only, and the
+        # agent files at any depth.
+        deny='(^|/)(\.agents|\.beads|\.claude|\.codex|\.specify|\.pi|\.omp|\.kiro|\.cursor|\.windsurf|\.gemini|\.github|\.ciwf|apm_modules|\.pi-lens)/|(^|/)\.env[^/]*(/|$)|^specs/|(^|/)(AGENTS\.md|CLAUDE\.md|\.mcp\.json)$'
+        d=$(mktemp -d) || { echo "package-check: mktemp failed" >&2; exit 1; }
+        trap 'rm -rf "$d"' EXIT
+{%- if ctx.rust %}
+        cargo package --list --allow-dirty > "$d/rust.txt"
+{%- endif %}
+{%- if ctx.ts %}
+        npm pack --dry-run --json --ignore-scripts > "$d/ts.json"
+        node -e 'for (const f of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[0].files) console.log(f.path)' "$d/ts.json" > "$d/ts.txt"
+{%- endif %}
+{%- if ctx.python %}
+        uv build --sdist --out-dir "$d/sdist"
+        # No pipe: errexit is on but pipefail is off, so a pipeline hides a tar failure behind sed's status.
+        tar -tzf "$d"/sdist/*.tar.gz > "$d/python.raw"
+        sed 's#^[^/]*/##' "$d/python.raw" > "$d/python.txt"
+{%- endif %}
+        for name in{{ ' rust' if ctx.rust else '' }}{{ ' ts' if ctx.ts else '' }}{{ ' python' if ctx.python else '' }}; do
+          [ -s "$d/$name.txt" ] || { echo "package-check: no $name package listing" >&2; exit 1; }
+        done
+        # grep exits 1 when nothing matches: the only clean result. Any other non-zero status means the scan did not run.
+        if hits=$(grep -hE -e "$deny" "$d"/*.txt); then
+          echo "package-check: a package would ship these paths:" >&2
+          printf '%s\n' "$hits" | sort -u | sed 's/^/  /' >&2
+          echo "Narrow the allowlist (Cargo.toml include, package.json files, pyproject.toml only-include)." >&2
+          exit 1
+        else
+          status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "package-check: grep exited with status $status (127 means it is not installed); the scan did not run" >&2
+            exit 1
+          fi
+        fi
+{%- endif %}
 {%- if require_rc %}
 
   dist:
