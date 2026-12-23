@@ -83,15 +83,15 @@ tasks:
 {%- endif %}
 {%- if ctx.python %}
         uv build --sdist --out-dir "$d/sdist"
-        tar -tzf "$d"/sdist/*.tar.gz | sed 's#^[^/]*/##' > "$d/python.txt"
+        # No pipe: errexit is on but pipefail is off, so a pipeline hides a tar failure behind sed's status.
+        tar -tzf "$d"/sdist/*.tar.gz > "$d/python.raw"
+        sed 's#^[^/]*/##' "$d/python.raw" > "$d/python.txt"
 {%- endif %}
-        lists=""
         for name in{{ ' rust' if ctx.rust else '' }}{{ ' ts' if ctx.ts else '' }}{{ ' python' if ctx.python else '' }}; do
           [ -s "$d/$name.txt" ] || { echo "package-check: no $name package listing" >&2; exit 1; }
-          lists="$lists $d/$name.txt"
         done
         # grep exits 1 when nothing matches: the only clean result. Any other non-zero status means the scan did not run.
-        if hits=$(grep -hE -e "$deny" $lists); then
+        if hits=$(grep -hE -e "$deny" "$d"/*.txt); then
           echo "package-check: a package would ship these paths:" >&2
           printf '%s\n' "$hits" | sort -u | sed 's/^/  /' >&2
           echo "Narrow the allowlist (Cargo.toml include, package.json files, pyproject.toml only-include)." >&2

@@ -283,6 +283,10 @@ fi
 
 if [ -f Cargo.toml ] || [ -f pyproject.toml ] || [ -f package.json ]; then
   log "package-check: task check runs it, and a committed agent directory in a package fails it"
+  # PR-justified: 1 to 8 s per set (rust 1 s, ts 6 s, python 7 s, everything 8 s), most of it `uv build --sdist` and
+  # `npm pack`. The behaviour under test is the real package listing of each packager (cargo, npm, hatch): a mocked
+  # listing would not show that the allowlist or the deny-list matches what the tool ships, and the earlier source-text
+  # check passed with the wiring deleted. It runs once per set, on the sets with a package manifest only.
   # Not the full `task check` (the compilers and type checkers ran in `task ci` above): the dry run proves
   # that `check` runs package-check, and the real run of package-check proves that it fails on a leak.
   dry=$(mise exec -- task --dry check 2>&1) || fail "task --dry check failed"
