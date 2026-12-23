@@ -19,7 +19,8 @@ A rendered repository has:
 - A `Taskfile.yml` that includes the shared tasks of ci-workflows, pinned by tag,
   and `.taskrc.yml`. Its `task ci` runs the same hooks, checks and tests as CI.
 - prek hooks from remote hook repositories, pinned by tag. `task hooks`
-  installs the pre-commit, commit-msg and pre-push hooks (the pre-push hook is the hygiene dependency check). The config follows the base
+  installs the pre-commit, commit-msg and pre-push hooks (the pre-push hook
+  is the hygiene dependency check). The config follows the base
   fragment of the ci-workflows baseline (`presets/prek`). From ci-workflows
   v3.0.0 on it adds the ciwf hooks, and the commit-msg ones check the message.
   `ciwf-presets-drift` enforces the baseline only when
@@ -98,7 +99,8 @@ moves the pin, and `copier update` carries it into existing repositories.
 - `ci.yml` runs these jobs on every ready pull request, in the merge queue and
   nightly:
   - `lint`: prek, then `task check`
-  - `static-checks`: the supply-chain audit, the security checks and the secrets scan in one job
+  - `static-checks`: the supply-chain audit, the security checks and the
+    secrets scan in one job
   - one `test-<language>` job per language, and `docs` with a docs site
 
   The required check is `ci-gate / verdict`.
