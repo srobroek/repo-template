@@ -116,6 +116,32 @@ def matcher(globs: list[str]):
     return lambda p: any(r.match(p) for r in include) and not any(r.match(p) for r in exclude)
 
 
+def wanted_jobs(expected: str, planned: set[str], tests: set[str]) -> set[str]:
+    """The planned jobs a sample path must select, from its entry in CASES."""
+    if expected == ALL:
+        return planned
+    if expected == TESTS:
+        return tests
+    if expected == NONE:
+        return set()
+    if expected == DOCS:
+        return {"docs"} & planned
+    # "go+docs": a Go file that docs (or another job) also owns. A
+    # file of a language the render lacks runs every test job, unless
+    # it sits under docs/ (on the skip list).
+    lang, _, extra = expected.partition("+")
+    own = f"test-{lang}"
+    if own in planned:
+        want = {own}
+    elif extra == "docs":
+        want = set()
+    else:
+        want = set(tests)
+    if extra:
+        want |= {extra} & planned
+    return want
+
+
 def main() -> int:
     path = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".github/workflows/ci.yml")
     text = path.read_text(encoding="utf-8")
@@ -133,28 +159,7 @@ def main() -> int:
     for sample, expected in CASES.items():
         hit = {job.removeprefix("own-") for job, match in matches.items() if match(sample)}
         got = planned if "all" in hit else hit
-        if expected == ALL:
-            want = planned
-        elif expected == TESTS:
-            want = tests
-        elif expected == NONE:
-            want = set()
-        elif expected == DOCS:
-            want = {"docs"} & planned
-        else:
-            # "go+docs": a Go file that docs (or another job) also owns. A
-            # file of a language the render lacks runs every test job, unless
-            # it sits under docs/ (on the skip list).
-            lang, _, extra = expected.partition("+")
-            own = f"test-{lang}"
-            if own in planned:
-                want = {own}
-            elif extra == "docs":
-                want = set()
-            else:
-                want = set(tests)
-            if extra:
-                want |= {extra} & planned
+        want = wanted_jobs(expected, planned, tests)
         if got != want:
             bad.append(f"{sample}: selects {sorted(got)}, want {sorted(want)}")
     for line in bad:
