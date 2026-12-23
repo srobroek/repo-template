@@ -281,6 +281,28 @@ if [ -f Cargo.toml ]; then
   grep -q '<testsuites' target/nextest/ci/junit.xml || fail "CI=true task test-rust wrote no JUnit report"
 fi
 
+if [ -f Cargo.toml ] || [ -f pyproject.toml ] || [ -f package.json ]; then
+  log "package-check: task check runs it, and a committed agent directory in a package fails it"
+  # Not the full `task check` (the compilers and type checkers ran in `task ci` above): the dry run proves
+  # that `check` runs package-check, and the real run of package-check proves that it fails on a leak.
+  dry=$(mise exec -- task --dry check 2>&1) || fail "task --dry check failed"
+  grep -qF 'task: [package-check]' <<<"$dry" || fail "task check does not run package-check"
+  mkdir -p src/.claude
+  printf 'leak\n' >src/.claude/leak.md
+  git add -f src/.claude/leak.md
+  if mise exec -- task package-check >"$scratch/package-check.log" 2>&1; then
+    cat "$scratch/package-check.log"
+    fail "package-check passed a package with src/.claude/leak.md"
+  fi
+  grep -qF 'a package would ship these paths' "$scratch/package-check.log" || {
+    cat "$scratch/package-check.log"
+    fail "package-check failed without the deny message"
+  }
+  grep -qF 'src/.claude/leak.md' "$scratch/package-check.log" || fail "package-check did not name src/.claude/leak.md"
+  git rm -q -f --cached src/.claude/leak.md
+  rm -r src/.claude
+fi
+
 log "gitleaks-staged blocks a staged secret"
 # A GitHub token shape with random characters, built at run time so that this
 # file holds no secret-like string.

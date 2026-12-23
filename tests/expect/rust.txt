@@ -71,5 +71,3 @@ ci-CI_RUNNER
 ci+/hygiene.yml@
 ci-enforce:
 has:.github/workflows/nightly.yml:/hygiene.yml@
-# Package contents: the Taskfile checks them and `task check` runs the check.
-has:Taskfile.yml:package-check

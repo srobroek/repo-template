@@ -149,9 +149,9 @@ The allowlist is what keeps them out of a published package.
 - Python: `only-include` of `[tool.hatch.build.targets.sdist]` in `pyproject.toml`. The wheel ships only the package under `src/`.
 {%- endif %}
 
-`task package-check` lists what each package would hold and fails on a path of the deny-list (`PKG_DENY` in
-`Taskfile.yml`: agent and planning directories, `.github/`, `specs/`, `AGENTS.md`, `CLAUDE.md`, `.env*`, `.mcp.json`). It
-names the paths and nothing else. `task check` runs it, so CI does too. To ship a new path, add it to the allowlist
+`task package-check` lists what each package would hold and fails on a path of the deny-list (the `deny` pattern in the
+task: agent and planning directories, `.github/`, `specs/` at the package root, `AGENTS.md`, `CLAUDE.md`, `.env*`,
+`.mcp.json`). It names the paths and nothing else. It fails too when a package has no listing or `grep` cannot run. `task check` runs it, so CI does too. To ship a new path, add it to the allowlist
 above; never remove a path from the deny-list to get past the check.
 {%- endif %}
 
