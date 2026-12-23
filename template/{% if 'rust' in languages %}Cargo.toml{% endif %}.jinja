@@ -12,7 +12,14 @@ publish = false
 # takes effect once you publish (remove `publish = false`). Add /build.rs,
 # /benches/** or /examples/** here when the crate has them. `task package-check`
 # fails when a package would hold an agent or planning path.
-include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE*", "/LICENSES/**", "/CHANGELOG.md"]
+include = [
+  "/src/**",
+  "/Cargo.toml",
+  "/README.md",
+  "/LICENSE*",
+  "/LICENSES/**",
+  "/CHANGELOG.md",
+]
 
 [dependencies]
 
