@@ -56,7 +56,7 @@ ci+heavy-label: ""
 has:.github/workflows/pr-title.yml:merge_group:
 has:.github/workflows/pr-title.yml:format('title-pr-{0}', github.event.pull_request.number)
 route:lint
-route:supply-chain
+route:static-checks
 route:hygiene
 route:test-python
 route:heavy
