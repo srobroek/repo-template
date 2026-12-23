@@ -4,8 +4,8 @@
 # Thin caller of sjors-agentic/ci-workflows. It runs on pull requests, {% if not ctx.light %}nightly,
 # {% endif %}on demand{% if ctx.merge_queue %} and in the merge queue{% endif %}. On a pull request the `changes` planner
 # skips the test jobs that the change cannot affect; every other run tests
-# everything. The shared workflows skip work themselves (supply-chain audits
-# only the ecosystems whose lockfiles, manifests or workflows changed). Two
+# everything. The shared workflows skip work themselves (the supply-chain part of
+# static-checks audits only the ecosystems whose lockfiles, manifests or workflows changed). Two
 # status checks are required: "ci-gate / verdict" (this workflow) and
 # "pr-title / check" (pr-title.yml, which ci-gate does not wait for).
 {%- if ctx.light %}
@@ -58,10 +58,10 @@
 } %}
 
 {#- Runner routing: a private repository passes its repository variable CI_RUNNER as runs-on
-    (ctx.runs_on) to lint, the supply-chain audit and the Rust, Python, TypeScript and Go tests.
-    Security, secrets, the shell and Terraform tests, and the docs build stay hosted, as do the
-    jobs of a public repository. -#}
-{%- set ns = namespace(jobs=['plan', 'lint', 'security', 'supply-chain', 'secrets'], planned=[], routed=['lint', 'supply-chain']) %}
+    (ctx.runs_on) to lint, static-checks (the supply-chain audit, the security checks and the secrets
+    scan) and the Rust, Python, TypeScript and Go tests. The shell and Terraform tests and the docs
+    build stay hosted, as do the jobs of a public repository. -#}
+{%- set ns = namespace(jobs=['plan', 'lint', 'static-checks'], planned=[], routed=['lint', 'static-checks']) %}
 {%- for l in ctx.test_languages %}
 {%- set ns.planned = ns.planned + ['test-' ~ l] %}
 {%- if l in ['rust', 'python', 'ts', 'go'] %}{% set ns.routed = ns.routed + ['test-' ~ l] %}{% endif %}
@@ -252,35 +252,27 @@ jobs:
     with:
       task: check
       cache: true
+{%- if hygiene == 'off' %}
+      # Dead code, unused dependencies, duplication and complexity: warn only, nothing enforced. The
+      # answers `report` and `gate` run the same checks in the `hygiene` job below instead.
+      hygiene: all
+{%- endif %}
 {{- runner_input('lint') }}
 
-  security:
+  # The supply-chain audit, the security checks and the secrets scan, in one job (static-checks.yml).
+  static-checks:
     if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
     permissions:
       contents: read
       actions: read
-    uses: {{ ctx.uses('security') }}
+    uses: {{ ctx.uses('static-checks') }}
     with:
-      sarif: false
-      cache: true
-
-  supply-chain:
-    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
-    permissions:
-      contents: read
-    uses: {{ ctx.uses('supply-chain') }}
-    with:
-      sarif: false
-      cache: true
-{{- runner_input('supply-chain') }}
-
-  secrets:
-    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
-    permissions:
-      contents: read
-    uses: {{ ctx.uses('secrets-scan') }}
-    with:
-      sarif: false
+      supply-chain-sarif: false
+      supply-chain-cache: true
+      security-sarif: false
+      security-cache: true
+      secrets-scan-sarif: false
+{{- runner_input('static-checks') }}
 {%- if hygiene != 'off' %}
 
   # Dead code, unused dependencies, duplication and complexity (hygiene.yml).

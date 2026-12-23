@@ -78,7 +78,7 @@ stale lock fails the install.
 | Command | What it does |
 | --- | --- |
 | `task setup` | installs the pinned tools and the git hooks |
-| `task hooks` | installs the git hooks only: pre-commit and commit-msg |
+| `task hooks` | installs the git hooks only: pre-commit, commit-msg and pre-push |
 | `task lint` | every prek hook on every file |
 | `task check` | project-wide checks (compilers, type checkers{{ ', the package contents' if ctx.packaged else '' }}); CI's shared lint runs it |
 {%- if ctx.packaged %}
@@ -157,7 +157,7 @@ above; never remove a path from the deny-list to get past the check.
 
 ## CI
 
-- `ci.yml`: the shared lint, security, supply-chain and secrets workflows,
+- `ci.yml`: the shared lint and static-checks (supply-chain, security and secrets) workflows,
   this repository's test jobs, the `plan` and `heavy` jobs of the heavy tier,
   and `ci-gate`. The shared checks run on every
   ready pull request{{ ', in the merge queue' if ctx.merge_queue else '' }}{{ '' if ctx.light else ' and nightly' }}. `ci-gate / verdict` is a required check, and so is `pr-title / check` (`pr-title.yml`: a retitle re-checks only the title).
@@ -167,8 +167,8 @@ above; never remove a path from the deny-list to get past the check.
   ([the light profile](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md#the-light-profile)).
 {%- endif %}
 {%- if stages %}
-- Stages: `fast-gate` judges lint, the security and supply-chain audits, the
-  secrets scan, the unit tests{{ ' and the docs build' if docs_site else '' }}. The heavy tier needs it, so a failed
+- Stages: `fast-gate` judges lint, static-checks (the supply-chain audit, the security
+  checks and the secrets scan), the unit tests{{ ' and the docs build' if docs_site else '' }}. The heavy tier needs it, so a failed
   fast stage skips the heavy tier and `ci-gate` reports within minutes. To stage
   an integration, sharded or end-to-end job, add its id to the slow list in the
   `changes` job's `stages` step, add `fast-gate` to its `needs`, test
@@ -192,10 +192,10 @@ above; never remove a path from the deny-list to get past the check.
   only restore. A pool runner uses the host's caches instead of the GitHub
   cache. The `ci.yml` header lists the caches and the 10 GB limit.
 {%- if ctx.routed %}
-- Runners: a private repository's lint, supply-chain, heavy tier and
+- Runners: a private repository's lint, static-checks, heavy tier and
   compiled-language tests run where its repository variable `CI_RUNNER` (a
-  JSON label list) says, and on `ubuntu-latest` while it is unset. Security,
-  secrets, the shell and Terraform tests and the docs build stay hosted. Set
+  JSON label list) says, and on `ubuntu-latest` while it is unset. The shell
+  and Terraform tests and the docs build stay hosted. Set
   `CI_RUNNER` on the repository, never on an organization that also holds
   public repositories
   ([runners](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/plan.md#runners)).

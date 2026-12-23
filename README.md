@@ -19,7 +19,7 @@ A rendered repository has:
 - A `Taskfile.yml` that includes the shared tasks of ci-workflows, pinned by tag,
   and `.taskrc.yml`. Its `task ci` runs the same hooks, checks and tests as CI.
 - prek hooks from remote hook repositories, pinned by tag. `task hooks`
-  installs the pre-commit and commit-msg hooks. The config follows the base
+  installs the pre-commit, commit-msg and pre-push hooks (the pre-push hook is the hygiene dependency check). The config follows the base
   fragment of the ci-workflows baseline (`presets/prek`). From ci-workflows
   v3.0.0 on it adds the ciwf hooks, and the commit-msg ones check the message.
   `ciwf-presets-drift` enforces the baseline only when
@@ -74,7 +74,7 @@ and prints the command to run later.
 | `license` | Apache-2.0, MIT, MPL-2.0, AGPL-3.0-only, GPL-3.0-only | Apache-2.0 |
 | `profile` | light, standard. Asked for private repositories only; the light profile suits GitHub Free (see [The light profile](#the-light-profile)) | light for a user account, standard for an organization |
 | `stages` | fast jobs first, slow jobs only when the fast stage passes (see [Stages](#stages)) | no |
-| `hygiene` | `off`, `report` or `gate`: a `hygiene` job (dead code, unused dependencies, duplication, complexity: [hygiene.md](https://github.com/sjors-agentic/ci-workflows/blob/v3.1.0/docs/hygiene.md)) in `ci.yml` and `nightly.yml`. `report` fails on nothing. `gate` enforces `shear`, `vulture`, `deptry` and `knip` for the languages present (`knip` with pnpm only: the shared workflow installs no Bun, so with a `bun.lock` it would error before it looks at the code) and adds the job to the `ci-gate` needs. A pull request from a fork skips `knip` and `deptry`, and a skipped check does not fail the verdict: a public personal repository has no merge queue to run them again before merge. `deadcode` is never enforced, because it flags a library's exported functions: the callers leave `checks` at the shared default (`all`), so a full run (nightly) still executes it and only reports | report |
+| `hygiene` | `off`, `report` or `gate`: a `hygiene` job (dead code, unused dependencies, duplication, complexity: [hygiene.md](https://github.com/sjors-agentic/ci-workflows/blob/v3.7.0/docs/hygiene.md)) in `ci.yml` and `nightly.yml`. `report` fails on nothing. `gate` enforces `shear`, `vulture`, `deptry` and `knip` for the languages present (`knip` with pnpm only: the shared workflow installs no Bun, so with a `bun.lock` it would error before it looks at the code) and adds the job to the `ci-gate` needs. A pull request from a fork skips `knip` and `deptry`, and a skipped check does not fail the verdict: a public personal repository has no merge queue to run them again before merge. `deadcode` is never enforced, because it flags a library's exported functions: the callers leave `checks` at the shared default (`all`), so a full run (nightly) still executes it and only reports | report |
 | `docs_site` | a MkDocs site on GitHub Pages | no |
 | `containerfile` | a hadolint baseline: `.hadolint.yaml` and the hook. It renders no Containerfile | no |
 | `require_rc` | release candidates gate every release; the heavy tier runs in the candidate's run, not on the release PR | no (public repositories only) |
@@ -98,7 +98,7 @@ moves the pin, and `copier update` carries it into existing repositories.
 - `ci.yml` runs these jobs on every ready pull request, in the merge queue and
   nightly:
   - `lint`: prek, then `task check`
-  - `security`, `supply-chain` and `secrets`
+  - `static-checks`: the supply-chain audit, the security checks and the secrets scan in one job
   - one `test-<language>` job per language, and `docs` with a docs site
 
   The required check is `ci-gate / verdict`.
@@ -118,10 +118,10 @@ moves the pin, and `copier update` carries it into existing repositories.
   (see [Test tiers](#test-tiers)). `ci-gate` also needs `plan` and `heavy`. It
   accepts the skipped `heavy` job when the plan left it out.
 - A public repository's jobs run on `ubuntu-latest`. In a private repository,
-  `lint`, `supply-chain`, the heavy tier and the Rust, Python, TypeScript and Go
+  `lint`, `static-checks`, the heavy tier and the Rust, Python, TypeScript and Go
   tests take their runner from the repository variable `CI_RUNNER` (a JSON
-  label list) and run on `ubuntu-latest` while it is unset. `security`,
-  `secrets`, the shell and Terraform tests and the docs build stay hosted.
+  label list) and run on `ubuntu-latest` while it is unset. The shell and Terraform
+  tests and the docs build stay hosted.
   Set `CI_RUNNER` on the repository, never on an organization that also holds
   public repositories.
 - `ci.yml` runs on `pull_request` types `opened`, `synchronize`, `reopened` and
@@ -228,7 +228,7 @@ toolchain.
 | What | On a hosted runner | On a pool runner |
 | --- | --- | --- |
 | mise tools | `jdx/mise-action` cache, keyed on the mise config and the tools the job installs | the same |
-| Shared workflows | `cache: true` on `lint`, `security` and `supply-chain`; `codeql` in the nightly run | the same |
+| Shared workflows | `cache: true` on `lint` and `static-checks`; `codeql` in the nightly run | the same |
 | Rust | `Swatinem/rust-cache` for `target/` and the registry | sccache on the host (`SCCACHE_DIR` from the image), without rust-cache |
 | Python, TypeScript, Go | the uv cache, the pnpm store or bun cache, and the Go module and build caches, keyed on the lockfiles | the host's caches |
 | Shell, Terraform, docs site | the tools only (these jobs run hosted) | (hosted) |
@@ -244,7 +244,7 @@ The Rust tests run with `cargo nextest` and `cargo test --doc`. A rendered
 ci-workflows nextest preset. The rendered `Taskfile.yml` sets `NEXTEST_PROFILE`
 to `ci` when the `CI` variable is present, so the `ci` profile writes a JUnit
 report to `target/nextest/ci/junit.xml` (`[profile.ci.junit]` configures it).
-The report stays on the runner: ci-workflows v3.1.0 reads a `custom` runner's
+The report stays on the runner: ci-workflows v3.7.0 reads a `custom` runner's
 report only when given `junit-path`, and `test.yml` has no such input for the
 `custom` runner that calls `task test-rust`, so the CI test summary and the
 `junit-*` artifacts hold no Rust results. A runner that passes `--retries`
