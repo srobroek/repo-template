@@ -1,0 +1,255 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+---
+# Thin caller of sjors-agentic/ci-workflows. It runs on pull requests, nightly,
+# on demand and in the merge queue. On a pull request the `changes` planner
+# skips the test jobs that the change cannot affect; every other run tests
+# everything. The shared workflows skip work themselves (supply-chain audits
+# only the ecosystems whose lockfiles, manifests or workflows changed). Two
+# status checks are required: "ci-gate / verdict" (this workflow) and
+# "pr-title / check" (pr-title.yml, which ci-gate does not wait for).
+#
+# Tiers: the `plan` job (plan.yml) also decides whether the heavy test tier,
+# T3, runs, and the `heavy` job then calls heavy.yml. The tier runs on the
+# manual run and on a release PR. The nightly run in nightly.yml owns the
+# schedule, so a scheduled run of this workflow never starts it.
+# https://github.com/sjors-agentic/ci-workflows/blob/main/docs/test-tiers.md
+#
+# Caches: setup-ci inside the shared test workflow owns them. Only trusted runs
+# save (the nightly run and the merge queue); pull requests and manual runs restore only. On a pool runner
+# the host keeps the caches, so the GitHub cache steps skip there. GitHub keeps
+# 10 GB of cache per repository: it evicts the least recently used entries
+# past that, and any entry unused for 7 days. `gh cache list` shows them, and
+# `gh cache delete` removes a stale one.
+name: ci
+
+on:
+  pull_request:
+    # No labeled or edited: a label or a retitle would cancel the run in progress and restart CI.
+    # pr-title.yml checks a retitle.
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+  # Nightly on main: a full run that also refreshes the caches.
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# A new push cancels the pull request's older run. Runs off a pull request
+# have their own group (event, sha, run id) and are never cancelled.
+concurrency:
+  group: ${{ github.event.pull_request.number && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The tier plan (plan.yml): whether the heavy tier, T3, runs on this event.
+  # It runs on a manual run and on a release PR (the
+  # rc-gate status waits for it). A scheduled run of this workflow never
+  # starts it: nightly.yml owns the schedule. The one lane is the heavy tier's;
+  # the test jobs below keep their own paths filter in `changes`.
+  # release-pr-lanes is empty because no lane of this file belongs to a release
+  # PR; the default names `lint`, which plan.yml would reject.
+  plan:
+    if: ${{ github.event.pull_request.draft != true }}
+    permissions:
+      contents: read
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    with:
+      lanes: '{"lanes":{"heavy":{"tier":"heavy","class":"heavy"}},"force":{}}'
+      contracts: none
+      heavy-events: '["workflow_dispatch"]'
+      release-pr-lanes: '[]'
+      release-pr-heavy: true
+      # No label starts the heavy tier: a label event would restart CI (see the trigger above).
+      heavy-label: ""
+      bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+
+  # The plan: which jobs this run needs. On a pull request a job runs when
+  # its paths changed; the merge queue, nightly and manual runs select every
+  # job. The heavy job follows the tier plan above. ci-gate accepts a skipped
+  # job only when the plan left it out.
+  changes:
+    needs: plan
+    if: ${{ github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - id: filter
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          # A file matches a filter when it matches a pattern and no '!' pattern.
+          predicate-quantifier: some-with-excludes
+          filters: |
+            all:
+              - mise.toml
+              - mise.lock
+              - Taskfile.yml
+              - .taskrc.yml
+              - .github/workflows/ci.yml
+            docs:
+              - 'docs/**'
+              - 'mkdocs.yml'
+            own-test-go:
+              - '**/*.go'
+              - 'go.mod'
+              - 'go.sum'
+              - '.golangci.yml'
+            test-go:
+              - '**'
+              - '!*.md'
+              - '!.github/**/*.md'
+              - '!docs/**'
+              - '!mkdocs.yml'
+              - '!LICENSE'
+              - '!LICENSES/**'
+              - '!REUSE.toml'
+              - '!.copier-answers.yml'
+              - '!.gitignore'
+              - '!.editorconfig'
+              - '!.github/ISSUE_TEMPLATE/**'
+              - '!.github/CODEOWNERS'
+              - '!.github/workflows/nightly.yml'
+              - '!.github/workflows/pr-title.yml'
+              - '!.github/workflows/release-please.yml'
+              - '!.github/workflows/docs.yml'
+              - '!.github/workflows/heavy.yml'
+              - '!.github/workflows/rc-gate.yml'
+              - '!.github/workflows/release.yml'
+              - '!.github/release-families.yml'
+              - '!.github/release-assets/**'
+              - '!.config/ciwf/**'
+              - '!.pre-commit-config.yaml'
+              - '!.markdownlint-cli2.yaml'
+              - '!.gitleaks.toml'
+              - '!renovate.json'
+              - '!release-please-config.json'
+              - '!.release-please-manifest.json'
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
+          # The heavy tier follows the plan job; ci-gate reads it as the
+          # plan's `heavy` key.
+          HEAVY: ${{ needs.plan.outputs.heavy }}
+          # The pull request files API lists at most 3000 files; a larger
+          # pull request selects every job.
+          FILES: ${{ github.event.pull_request.changed_files || 0 }}
+        run: |
+          plan=$(jq -nc --arg event "$EVENT" --argjson changes "$CHANGES" \
+            --argjson files "$FILES" --arg heavy "$HEAVY" \
+            --argjson always '["plan", "lint", "security", "supply-chain", "secrets"]' \
+            --argjson planned '["test-go", "docs"]' '
+            ($event != "pull_request" or $files >= 3000 or ($changes | index("all") != null)) as $all
+            | [($always[] | {key: ., value: true}),
+               ($planned[] | {key: ., value: ($all or (. as $j | $changes | (index($j) != null or index("own-" + $j) != null)))}),
+               {key: "heavy", value: ($heavy == "true")}]
+            | from_entries')
+          echo "plan: $plan"
+          echo "plan=$plan" >>"$GITHUB_OUTPUT"
+
+  # prek on the changed files, then `task check` (project-wide checks).
+  lint:
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    permissions:
+      contents: read
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    with:
+      task: check
+      cache: true
+
+  security:
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    permissions:
+      contents: read
+      actions: read
+    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    with:
+      sarif: false
+      cache: true
+
+  supply-chain:
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    permissions:
+      contents: read
+    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    with:
+      sarif: false
+      cache: true
+
+  secrets:
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    permissions:
+      contents: read
+    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    with:
+      sarif: false
+
+  # Dead code, unused dependencies, duplication and complexity (hygiene.yml).
+  # `report`: it fails on nothing (no check is enforced) and ci-gate does not wait for it.
+  hygiene:
+    if: ${{ !cancelled() && github.event.pull_request.draft != true }}
+    permissions:
+      contents: read
+    uses: sjors-agentic/ci-workflows/.github/workflows/hygiene.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    with:
+      cache: true
+
+  test-go:
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.plan)['test-go'] }}
+    permissions:
+      contents: read
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    with:
+      runner: go
+      # Random test order, so order dependence shows up. The flag goes to `go test` and
+      # leaves the developer's GOFLAGS alone. Locally: `go test -shuffle=on ./...`.
+      args: -shuffle=on
+      setup: '{"tools": "go", "install": "none", "cache-save": "trusted"}'
+      timeout-minutes: 20
+      pool-timeout-minutes: 20
+      # One failed shard already ejects the merge group, so the others stop.
+      # It matters once `shards` is above 1.
+      fail-fast-events: '["merge_group"]'
+
+  docs:
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.changes.result == 'success' && fromJSON(needs.changes.outputs.plan)['docs'] }}
+    permissions:
+      contents: read
+    uses: sjors-agentic/ci-workflows/.github/workflows/test.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    with:
+      # The docs build has no test runner: the recipe is the contract.
+      runner: custom
+      command: task docs-build
+      name: docs
+      setup: '{"tools": "task uv", "install": "none", "cache-save": "trusted"}'
+      timeout-minutes: 10
+
+  # The heavy test tier, T3 (.github/workflows/heavy.yml).
+  heavy:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.outputs.heavy == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/heavy.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+
+  # The required check for this workflow. It fails on a draft, and unless every job above
+  # succeeded or was skipped by the plan: `heavy` is skipped unless the plan
+  # selected it.
+  ci-gate:
+    if: ${{ always() }}
+    needs: [changes, plan, lint, security, supply-chain, secrets, test-go, docs, heavy]
+    permissions: {}
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    with:
+      needs: ${{ toJSON(needs) }}
+      plan: ${{ needs.changes.outputs.plan }}
+      planner: changes
