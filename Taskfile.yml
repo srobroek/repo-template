@@ -1,7 +1,7 @@
 # Tasks for developing the template. A rendered repository has its own Taskfile
 # (template/Taskfile.yml.jinja). CI calls these tasks, so a green `task test SET=rust` on a laptop
 # means a green CI job. Task 3.55 or later (mise.toml pins it).
-# setup, lint, lint-changed, check and test-heavy come from sjors-agentic/ci-workflows at an exact
+# setup, lint, lint-changed and test-heavy come from sjors-agentic/ci-workflows at an exact
 # release tag, which Renovate bumps (ci-workflows docs/taskfiles.md).
 version: '3.55'
 
@@ -10,11 +10,12 @@ vars:
 
 includes:
   ci:
-    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref=v3.4.0
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref=v3.5.0
     flatten: true
     # test renders an answer set, so it stays here, and the shared ci (lint, check, test) would
-    # need SET.
-    excludes: [test, ci]
+    # need SET. The shared check fails without LANGS, and this repository has no language to list
+    # (the rendered repositories have their own Taskfile), so it is excluded too.
+    excludes: [test, ci, check]
 
 tasks:
   default:
