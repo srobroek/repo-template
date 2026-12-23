@@ -55,3 +55,5 @@ ci+enforce: knip
 has:.github/workflows/nightly.yml:/hygiene.yml@
 has:.github/workflows/nightly.yml:enforce: knip
 has:vitest.config.ts:"junit"
+# Package contents: the Taskfile checks them and `task check` runs the check.
+has:Taskfile.yml:package-check

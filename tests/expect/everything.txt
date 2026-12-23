@@ -71,3 +71,5 @@ ci+enforce: shear vulture deptry
 ci-knip
 has:.github/workflows/nightly.yml:/hygiene.yml@
 has:.github/workflows/nightly.yml:enforce: shear vulture deptry
+# Package contents: the Taskfile checks them and `task check` runs the check.
+has:Taskfile.yml:package-check

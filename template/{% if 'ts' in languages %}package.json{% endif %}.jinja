@@ -5,6 +5,7 @@
   "description": {{ ctx.q(project_description) }},
   "license": "{{ license }}",
   "private": true,
+  "files": ["src", "!src/**/*.test.*", "README.md", "LICENSE*"],
   "type": "module",
 {%- if ts_package_manager == 'pnpm' %}
   "packageManager": "pnpm@10.34.10",

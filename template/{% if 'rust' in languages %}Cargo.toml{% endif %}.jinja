@@ -8,6 +8,11 @@ description = {{ ctx.q(project_description) }}
 license = "{{ license }}"
 repository = "https://github.com/{{ github_owner }}/{{ project_name }}"
 publish = false
+# What a published package ships: this allowlist, never the whole repository. It
+# takes effect once you publish (remove `publish = false`). Add /build.rs,
+# /benches/** or /examples/** here when the crate has them. `task package-check`
+# fails when a package would hold an agent or planning path.
+include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE*", "/LICENSES/**", "/CHANGELOG.md"]
 
 [dependencies]
 
