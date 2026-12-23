@@ -52,7 +52,7 @@ jobs:
     if: ${{ github.event.pull_request.draft != true }}
     permissions:
       contents: read
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
     with:
       # A personal repository has no merge queue; merge_group is listed above and in force anyway.
       merge-queue: "false"
@@ -69,23 +69,26 @@ jobs:
     if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).lint }}
     permissions:
       contents: read
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
     with:
       parts: '["prek"]'
       cache: true
       timeout-minutes: 10
 
   # prek on every file, when the hooks or their configuration change (.github/ci-lanes.yml). `task
-  # lint` replaces the changed-file prek: Taskfile.yml runs `prek run --all-files`.
+  # lint` replaces the changed-file prek: Taskfile.yml runs `prek run --all-files`. task-required
+  # makes a failed fetch of the shared Taskfile an error: without it the job falls back to
+  # built-in checks, none of which runs the all-file prek.
   lint-all:
     needs: plan
     if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['lint-all'] }}
     permissions:
       contents: read
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
     with:
       parts: '["lang"]'
       task: lint
+      task-required: true
       cache: true
       timeout-minutes: 10
 
@@ -191,7 +194,7 @@ jobs:
     if: ${{ always() }}
     needs: [plan, lint, lint-all, generate-rust, generate-python, generate-ts, generate-go, generate-shell, generate-terraform, generate-everything, update]
     permissions: {}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@e8f08c94d8e81f04adef68b00203fc6ef20312a6 # v3.5.0
     with:
       needs: ${{ toJSON(needs) }}
       plan: ${{ needs.plan.outputs.lanes }}
