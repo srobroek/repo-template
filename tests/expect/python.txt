@@ -49,14 +49,14 @@ has:mise.toml:UV_COMPILE_BYTECODE = "1"
 file+Taskfile.yml
 file+.taskrc.yml
 file-justfile
-has:Taskfile.yml:?ref=v3.1.0
+has:Taskfile.yml:?ref=v3.7.0
 has:.gitignore:.task/
 ci+format('ci-pr-{0}', github.event.pull_request.number)
 ci+heavy-label: ""
 has:.github/workflows/pr-title.yml:merge_group:
 has:.github/workflows/pr-title.yml:format('title-pr-{0}', github.event.pull_request.number)
 route:lint
-route:supply-chain
+route:static-checks
 route:hygiene
 route:test-python
 route:heavy

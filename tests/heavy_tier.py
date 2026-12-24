@@ -30,7 +30,7 @@ import yaml
 
 WORKFLOWS = Path(".github/workflows")
 HEAVY_CALL = "./.github/workflows/heavy.yml"
-AUDITS = ("supply-chain", "security", "secrets", "codeql")
+AUDITS = ("static-checks", "codeql")
 errors: list[str] = []
 
 

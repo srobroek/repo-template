@@ -9,6 +9,10 @@ version: '3.55'
 vars:
   # `check` and `test` run check-<lang> and test-<lang> for each word.
   LANGS: {{ ctx.test_languages | join(' ') | tojson }}
+  # The hygiene tasks (task hygiene, hygiene:diff, hygiene:staged, hygiene:baseline) warn only, as
+  # lint.yml's hygiene input does. Name the checks to enforce here, or set `all`. HYGIENE_CHECKS stays
+  # unset, so the hygiene-deps hook's own argument applies.
+  HYGIENE_ENFORCE: none
 {%- if ctx.terraform %}
   TF: {{ ctx.tf }}
 {%- endif %}
@@ -32,6 +36,9 @@ includes:
     taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/{{ 'ts-bun' if l == 'ts' and ctx.bun else l }}.yml?ref={{ ciwf_version }}
     flatten: true
 {%- endfor %}
+  hygiene:
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/hygiene.yml?ref={{ ciwf_version }}
+    flatten: true
 {%- if docs_site %}
   docs:
     taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/docs.yml?ref={{ ciwf_version }}
@@ -46,9 +53,9 @@ tasks:
       - task --list
 
   hooks:
-    desc: "Install the git hooks: pre-commit for the files, commit-msg for the message."
+    desc: "Install the git hooks: pre-commit for the files, commit-msg for the message, pre-push for the hygiene dependency check."
     cmds:
-      - prek install --hook-type pre-commit --hook-type commit-msg
+      - prek install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push
 
   test-heavy:
     desc: The heavy test tier, T3. Put the commands of the heavy suites here.

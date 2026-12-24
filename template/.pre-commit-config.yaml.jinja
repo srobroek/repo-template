@@ -7,14 +7,15 @@
 # toolchain or binary that mise.toml pins: formatters that belong to a
 # language toolchain, and tools whose remote hook compiles from source.
 # Tool settings extend the bases in .config/ciwf/ that `copier update` syncs.
-# Both hook types install with `task hooks`: the commit-msg hooks check the message.
+# All three hook types install with `task hooks` (or a plain `prek install`): the commit-msg hooks
+# check the message, and hygiene-deps runs on push.
 # This file follows the base fragment of the ci-workflows prek baseline (presets/prek/base.yaml).
 # The language hooks differ on purpose: biome-ci and ruff-format only check, and gofmt is local,
 # because golangci-lint compiles Go. ciwf-presets-drift enforces the baseline only in a
 # repository whose .config/ciwf/MANIFEST.json lists .pre-commit-config.yaml as verified.
 # release-please and the package managers write the changelog, the manifest and the lock files,
 # so no hook runs on them.
-default_install_hook_types: [pre-commit, commit-msg]
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
 exclude: ^(\.beads|\.specify|\.claude|LICENSES)/|^LICENSE$|(^|/)(CHANGELOG\.md|\.release-please-manifest\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|uv\.lock|poetry\.lock|Cargo\.lock|go\.sum)$
 repos:
   - repo: builtin
@@ -164,3 +165,23 @@ repos:
         language: system
         files: \.(tf|tofu|tftest\.hcl)$
 {%- endif %}
+  # The hygiene hooks of the ci-workflows prek baseline (presets/prek/hygiene.yaml): tasks of the
+  # shared taskfiles/hygiene.yml that Taskfile.yml includes. Warn only while HYGIENE_ENFORCE is none.
+  # hygiene-deps needs cargo-shear on PATH for a Rust project.
+  - repo: local
+    hooks:
+      - id: hygiene-staged
+        name: complexity of the staged functions (new or worse than HEAD)
+        entry: bash -c '[ -n "${CI:-}" ] && exit 0; exec task hygiene:staged'
+        language: system
+        pass_filenames: false
+        files: >-
+          \.(py|rs|go|[cm]?[jt]sx?|java|kt|scala|c|h|cc|cpp|hpp|cs|rb|php|swift|lua)$
+        stages: [pre-commit]
+      - id: hygiene-deps
+        name: dead code and unused dependencies new against the default branch
+        entry: task hygiene:diff "HYGIENE_CHECKS=shear vulture"
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

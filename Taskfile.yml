@@ -7,15 +7,26 @@ version: '3.55'
 
 vars:
   SETS: rust python ts go shell terraform everything
+  # The hygiene tasks, with the same settings as lint.yml's hygiene inputs: every check, warn only.
+  # HYGIENE_CHECKS stays unset, so the hygiene-deps hook's own argument applies.
+  HYGIENE_ENFORCE: none
+  # Verbatim license texts and the expected-output fixtures of the render tests (jscpd flagged 42 of
+  # the 51 duplicates there). The template, the scripts and the workflows are not excluded.
+  HYGIENE_EXCLUDE: |-
+    licenses/**
+    tests/expect/**
 
 includes:
   ci:
-    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref=v3.5.0
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/ci.yml?ref=v3.7.0
     flatten: true
     # test renders an answer set, so it stays here, and the shared ci (lint, check, test) would
     # need SET. The shared check fails without LANGS, and this repository has no language to list
     # (the rendered repositories have their own Taskfile), so it is excluded too.
     excludes: [test, ci, check]
+  hygiene:
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/hygiene.yml?ref=v3.7.0
+    flatten: true
 
 tasks:
   default:

@@ -24,8 +24,9 @@ def main(argv: list[str]) -> int:
     cfg = yaml.safe_load(open(argv[1], encoding="utf-8"))
     version = argv[2] if len(argv) > 2 else ""
     errors = []
-    if cfg.get("default_install_hook_types") != ["pre-commit", "commit-msg"]:
-        errors.append("default_install_hook_types must be [pre-commit, commit-msg]")
+    # The base preset lists pre-commit and commit-msg. pre-push is added for the hygiene-deps hook, so a plain `prek install` installs it.
+    if cfg.get("default_install_hook_types") != ["pre-commit", "commit-msg", "pre-push"]:
+        errors.append("default_install_hook_types must be [pre-commit, commit-msg, pre-push]")
     exclude = re.compile(cfg.get("exclude", "(?!)"))
     errors += [f"exclude does not skip {p}" for p in GENERATED if not exclude.search(p)]
     errors += [f"exclude skips {p}, which stays in scope" for p in KEPT if exclude.search(p)]

@@ -59,7 +59,7 @@ has:.github/workflows/nightly.yml:"class":"heavy"
 file+Taskfile.yml
 file+.taskrc.yml
 file-justfile
-has:Taskfile.yml:?ref=v3.1.0
+has:Taskfile.yml:?ref=v3.7.0
 has:.gitignore:.task/
 ci+format('ci-pr-{0}', github.event.pull_request.number)
 ci+heavy-label: ""
@@ -71,3 +71,12 @@ ci-CI_RUNNER
 ci+/hygiene.yml@
 ci-enforce:
 has:.github/workflows/nightly.yml:/hygiene.yml@
+
+# static-checks: the audit, the security checks and the secrets scan in one job; the hygiene tasks and hooks warn only.
+ci+/static-checks.yml@
+ci-/supply-chain.yml@
+has:.github/workflows/nightly.yml:/static-checks.yml@
+has:Taskfile.yml:taskfiles/hygiene.yml?ref=v3.7.0
+has:Taskfile.yml:HYGIENE_ENFORCE: none
+has:.pre-commit-config.yaml:id: hygiene-deps
+has:.pre-commit-config.yaml:default_install_hook_types: [pre-commit, commit-msg, pre-push]

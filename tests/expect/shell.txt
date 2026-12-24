@@ -39,7 +39,7 @@ has:.github/workflows/nightly.yml:"class":"hosted"
 file+Taskfile.yml
 file+.taskrc.yml
 file-justfile
-has:Taskfile.yml:?ref=v3.1.0
+has:Taskfile.yml:?ref=v3.7.0
 has:.gitignore:.task/
 ci+format('ci-pr-{0}', github.event.pull_request.number)
 ci+heavy-label: ""
