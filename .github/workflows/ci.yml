@@ -52,7 +52,7 @@ jobs:
     if: ${{ github.event.pull_request.draft != true }}
     permissions:
       contents: read
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@f1a83732a5cf5fa5349ee0bcdf66a12e9eab0215 # v3.8.1
     with:
       # A personal repository has no merge queue; merge_group is listed above and in force anyway.
       merge-queue: "false"
@@ -69,7 +69,7 @@ jobs:
     if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).lint }}
     permissions:
       contents: read
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@f1a83732a5cf5fa5349ee0bcdf66a12e9eab0215 # v3.8.1
     with:
       parts: '["prek"]'
       cache: true
@@ -92,7 +92,7 @@ jobs:
     if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['lint-all'] }}
     permissions:
       contents: read
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@f1a83732a5cf5fa5349ee0bcdf66a12e9eab0215 # v3.8.1
     with:
       parts: '["lang"]'
       task: lint
@@ -202,7 +202,7 @@ jobs:
     if: ${{ always() }}
     needs: [plan, lint, lint-all, generate-rust, generate-python, generate-ts, generate-go, generate-shell, generate-terraform, generate-everything, update]
     permissions: {}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@f1a83732a5cf5fa5349ee0bcdf66a12e9eab0215 # v3.8.1
     with:
       needs: ${{ toJSON(needs) }}
       plan: ${{ needs.plan.outputs.lanes }}
