@@ -56,7 +56,7 @@ has:mise.toml:UV_COMPILE_BYTECODE = "1"
 file+Taskfile.yml
 file+.taskrc.yml
 file-justfile
-has:Taskfile.yml:?ref=v3.7.0
+has:Taskfile.yml:?ref=v3.8.1
 has:.gitignore:.task/
 ci+format('ci-pr-{0}', github.event.pull_request.number)
 ci+heavy-label: ""
@@ -71,3 +71,7 @@ ci+enforce: shear vulture deptry
 ci-knip
 has:.github/workflows/nightly.yml:/hygiene.yml@
 has:.github/workflows/nightly.yml:enforce: shear vulture deptry
+
+# package-contents: a packaged render blocks agent and tooling paths in the static-checks caller and has the shared task.
+ci+package-contents: block
+has:Taskfile.yml:taskfiles/package.yml?ref=v3.8.1

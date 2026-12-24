@@ -272,6 +272,10 @@ jobs:
       security-sarif: false
       security-cache: true
       secrets-scan-sarif: false
+{%- if ctx.packaged %}
+      # A package must not ship agent or tooling paths. A package that cannot be published (publish = false, private) passes.
+      package-contents: block
+{%- endif %}
 {{- runner_input('static-checks') }}
 {%- if hygiene != 'off' %}
 
