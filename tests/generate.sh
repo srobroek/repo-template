@@ -250,7 +250,7 @@ else
     [ ! -f .github/workflows/release-dispatch.yml ] || batch=1
     jq -e --argjson batch "$batch" '.[] | select(.name == "main") | .rules[] | select(.type == "merge_queue")
       | .parameters.max_entries_to_merge == $batch' "$scratch/gh-state/rulesets" >/dev/null ||
-      fail "the merge queue does not merge at most $batch entries at once"
+      fail "max_entries_to_merge of the merge queue is not $batch"
   fi
 fi
 
