@@ -79,6 +79,7 @@ and prints the command to run later.
 | `docs_site` | a MkDocs site on GitHub Pages | no |
 | `containerfile` | a hadolint baseline: `.hadolint.yaml` and the hook. It renders no Containerfile | no |
 | `require_rc` | release candidates gate every release; the heavy tier runs in the candidate's run, not on the release PR | no (public repositories only) |
+| `rust_binary` (Rust only) | the crate ships a binary, released with cargo-dist ([Rust binary releases](#rust-binary-releases-rust_binary)). Needs a public organization repository and `require_rc` off | no |
 | `beads` | embedded (local Dolt), central (the fleet Dolt server) | embedded |
 | `speckit` | run `specify init` | no |
 
@@ -93,7 +94,7 @@ A copyleft license adds `CONTRIBUTING.md` and a CLA through cla-assistant.io.
 ## CI in a rendered repository
 
 Every workflow starts with the managed-CI header. It calls sjors-agentic/ci-workflows
-at one pinned commit, the one that the `v3.0.0` tag names. A template release
+at one pinned commit, the one that the `v3.16.0` tag names. A template release
 moves the pin, and `copier update` carries it into existing repositories.
 
 - `ci.yml` runs these jobs on every ready pull request, in the merge queue and
@@ -139,6 +140,40 @@ moves the pin, and `copier update` carries it into existing repositories.
 - `release-please.yml` runs as the release App, so the release pull request
   triggers CI. It reads `vars.RELEASE_APP_CLIENT_ID`,
   `secrets.RELEASE_APP_PRIVATE_KEY` and `vars.RELEASE_APP_BOT_LOGIN`.
+
+### Rust binary releases (`rust_binary`)
+
+`rust_binary` adds `src/main.rs` and replaces the release with the
+[cargo-dist flow of ci-workflows](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/cargo-dist.md):
+
+- `dist-workspace.toml` and dist's generated `release.yml`, unedited. No
+  `allow-dirty`.
+- A `dist-plan` job in `ci.yml`, which `ci-gate` requires.
+- `release-dispatch.yml` creates `release-verify/vX.Y.Z` at the release PR's
+  merge commit and dispatches `release.yml` on it. The merge queue merges one
+  pull request at a time, because the dispatcher compares only the pushed head
+  with its parent.
+- `release-evidence.yml` requires a successful `merge_group` run of `ci.yml` at
+  that commit. `release-publish.yml` signs with minisign and creates the tag.
+  `release-after.yml` relabels the PR and deletes the branch.
+- release-please keeps the release PR only (`skip-github-release`).
+
+The answer needs a public organization repository and `require_rc` off. A
+user-owned or private repository has no merge queue, so the evidence job would
+find no `merge_group` run. A Rust repository without `rust_binary` is a library
+(`publish = false`) and keeps the release-please release: cargo-dist releases
+binaries, so the ci-workflows flow does not apply to it.
+
+Releasing takes a second GitHub App, whose key only the `release-app`
+environment holds. It is the one bypass actor of the rulesets. The release-PR
+App's key is an organization secret that every branch can read, and an
+environment copy does not narrow it.
+
+The maintainer sets up, in this order: the `release-verify/v*` branch ruleset,
+the `release` and `release-app` environments, the two `v*` tag rulesets and their
+pin, then the secrets and `keys/release.pub`.
+`env RELEASE_ENV_APP_ID=<id> bash scripts/setup-repo.sh` does the GitHub settings
+in that order. The rendered `docs/releasing.md` has the full steps.
 
 ### Test tiers
 

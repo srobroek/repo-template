@@ -39,7 +39,7 @@ has:.github/workflows/nightly.yml:"class":"hosted"
 file+Taskfile.yml
 file+.taskrc.yml
 file-justfile
-has:Taskfile.yml:?ref=v3.8.1
+has:Taskfile.yml:?ref=v3.16.0
 has:.gitignore:.task/
 ci+format('ci-pr-{0}', github.event.pull_request.number)
 ci+heavy-label: ""
@@ -53,3 +53,12 @@ has:.github/workflows/nightly.yml:/hygiene.yml@
 
 # package-contents: no package, no check.
 ci-package-contents
+# No cargo-dist flow without rust_binary.
+file-dist-workspace.toml
+file-src/main.rs
+file-.github/workflows/release-dispatch.yml
+file-.github/workflows/release-evidence.yml
+file-.github/workflows/release-publish.yml
+file-.github/workflows/release-after.yml
+file-.github/zizmor.yml
+-environments/release

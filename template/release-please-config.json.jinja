@@ -14,6 +14,8 @@
   'bump-minor-pre-major': true,
   'include-component-in-tag': false,
 } -%}
+{#- dist creates the tag and the release, last: release-please only keeps the release PR. -#}
+{%- if ctx.rust_bin -%}{%- set _ = package.update({'skip-github-release': true}) -%}{%- endif -%}
 {%- if ns.extra -%}{%- set _ = package.update({'extra-files': ns.extra}) -%}{%- endif -%}
 {{ {
   '$schema': 'https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json',

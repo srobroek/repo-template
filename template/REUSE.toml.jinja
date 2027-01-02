@@ -8,3 +8,12 @@ path = "**"
 precedence = "closest"
 SPDX-FileCopyrightText = {{ ctx.q(copyright_holder) }}
 SPDX-License-Identifier = "{{ license }}"
+{%- if 'rust' in languages and rust_binary %}
+
+# cargo-dist generates release.yml with its own notice.
+[[annotations]]
+path = ".github/workflows/release.yml"
+precedence = "override"
+SPDX-FileCopyrightText = "2022-2024 axodotdev"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+{%- endif %}

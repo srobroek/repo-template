@@ -1,0 +1,9 @@
+# release.yml is cargo-dist's generated file and stays unedited (dist generate
+# --check), so its findings are ignored here, for that file only. `$/` is
+# GitHub's self-repository reference, which actionlint does not know yet.
+paths:
+  .github/workflows/release.yml:
+    ignore:
+      - 'shellcheck reported issue in this script: SC2086:info'
+      - 'shellcheck reported issue in this script: SC2129:style'
+      - 'reusable workflow call "\$/\.github/workflows/release-[a-z]+\.yml"'

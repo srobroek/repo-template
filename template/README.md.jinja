@@ -39,6 +39,11 @@ a prerelease. Then `rc-gate` certifies the candidate, and the release PR can
 merge.{% else %}A release PR runs the heavy tier, and the `release/rc-gate` status waits for
 it.{% endif %} To change this, answer `require_rc` again with
 `copier update --trust`.
+{%- if ctx.rust_bin %}
+
+Releases are built with cargo-dist. [docs/releasing.md](docs/releasing.md) says
+what to set up before the first one, the branch ruleset first.
+{%- endif %}
 
 ## Immutable releases
 
@@ -72,6 +77,9 @@ setting covers only releases published after it is on.
     the assets and publishes. Or run `gh release upload` and
     `gh release edit TAG --draft=false` yourself. Until then the release
     stays unpublished.
+{%- elif ctx.rust_bin %}
+  - `release.yml` (cargo-dist) creates the release with every asset and
+    signature. Leave `skip-github-release` set in `release-please-config.json`.
 {%- else %}
   - The template uploads no assets to a release. release-please creates and
     publishes it, so leave `draft` and `force-tag-creation` unset in

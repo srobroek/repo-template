@@ -1,0 +1,21 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+{%- if ctx.rust_bin %}
+  "extends": [
+    "github>sjors-agentic/ci-workflows//renovate/default",
+    "github>sjors-agentic/ci-workflows//renovate/cargo-dist"
+  ],
+  "pre-commit": { "enabled": true },
+  "packageRules": [
+    {
+      "description": "cargo-dist generates release.yml; its action pins live in dist-workspace.toml.",
+      "matchFileNames": [".github/workflows/release.yml"],
+      "enabled": false
+    }
+  ]
+{%- else %}
+  "extends": ["github>sjors-agentic/ci-workflows//renovate/default"],
+  "pre-commit": { "enabled": true }
+{%- endif %}
+}

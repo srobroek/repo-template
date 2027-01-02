@@ -6,7 +6,7 @@
 version: '3.55'
 
 vars:
-  SETS: rust python ts go shell terraform everything
+  SETS: rust rust-bin python ts go shell terraform everything
   # The hygiene tasks, with the same settings as lint.yml's hygiene inputs: every check, warn only.
   # HYGIENE_CHECKS stays unset, so the hygiene-deps hook's own argument applies.
   HYGIENE_ENFORCE: none

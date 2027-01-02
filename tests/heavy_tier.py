@@ -18,7 +18,8 @@
   require_rc.
 - With require_rc: release.yml runs on the RC tag only, its publish job needs
   the gate and heavy, and the families file, the asset list and the push
-  filter agree with it. Without it: no release.yml, no asset list.
+  filter agree with it. Without it: no asset list, and release.yml only with
+  rust_binary.
 
 Usage: tests/heavy_tier.py   (run in the render; needs PyYAML)
 """
@@ -143,7 +144,9 @@ need("pull_request" in rc_gate["on"] and "workflow_dispatch" in rc_gate["on"], "
 # release.yml and its files
 release = WORKFLOWS / "release.yml"
 assets = Path(".github/release-assets") / f"{answers['project_name']}.txt"
-need(release.exists() is require_rc, "release.yml exists exactly when require_rc is true")
+# With rust_binary, release.yml is cargo-dist's generated workflow (generate.sh checks it).
+rust_binary = bool(answers.get("rust_binary", False))
+need(release.exists() is (require_rc or rust_binary), "release.yml exists exactly with require_rc or rust_binary")
 need(assets.exists() is require_rc, "the asset list exists exactly when require_rc is true")
 if require_rc:
     rel = load(release)

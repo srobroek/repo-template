@@ -21,6 +21,13 @@ VISIBILITY='{{ visibility }}'
 RULESETS={{ 'true' if ctx.rulesets else 'false' }}
 # GitHub offers a merge queue only on public, organization-owned repositories.
 MERGE_QUEUE={{ 'true' if ctx.merge_queue else 'false' }}
+{%- if ctx.rust_bin %}
+# release-dispatch.yml compares only the pushed head with its parent, so a batch
+# that ends after the release PR releases nothing: merge one entry at a time.
+MAX_ENTRIES_TO_MERGE=1
+{%- else %}
+MAX_ENTRIES_TO_MERGE=5
+{%- endif %}
 # No organization secrets or variables reach this repository.
 REPO_LEVEL_SECRETS={{ 'true' if ctx.repo_level_secrets else 'false' }}
 # {{ license }}: copyleft licences need a CLA.
@@ -180,7 +187,7 @@ ruleset_body() {
     queue=',
     { "type": "merge_queue", "parameters": {
       "merge_method": "SQUASH", "grouping_strategy": "ALLGREEN",
-      "max_entries_to_build": 5, "max_entries_to_merge": 5,
+      "max_entries_to_build": 5, "max_entries_to_merge": '"$MAX_ENTRIES_TO_MERGE"',
       "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 0,
       "check_response_timeout_minutes": 60 } }'
   else
@@ -335,8 +342,283 @@ cla() {
     note "the ruleset requires $CLA_CONTEXT: link the CLA before the first pull request, or nothing can merge"
   fi
 }
+{%- endraw %}
+{%- if ctx.rust_bin %}
+{%- raw %}
+
+# ---- cargo-dist release ----
+# ci-workflows docs/cargo-dist.md, "Repository setup, ruleset first". The order
+# matters: the environments admit release-verify/v* only after the branch ruleset
+# protects that namespace and no branch is in it. Without the ruleset, anyone
+# with write access could push such a branch with edited workflows and run them
+# with the signing key.
+#
+# RELEASE_ENV_APP_ID is the numeric id of the App whose key only the release-app
+# environment holds, the one bypass actor:  gh api apps/APP-SLUG --jq .id
+# It is never the release-PR App (release-please): that App's key is an
+# organization secret, which every workflow on every branch can read. A copy in an
+# environment does not narrow it, so as a bypass actor it would protect nothing.
+RELEASE_ENV_APP_ID=${RELEASE_ENV_APP_ID:-}
+
+# ruleset_id NAME TARGET: the id of this repository's own ruleset, or nothing.
+ruleset_id() {
+  local ids=""
+  if [ "$DRY_RUN" != true ]; then
+    # errexit is off inside $(...): return the failure, so that a failed lookup
+    # never reads as "no such ruleset".
+    ids=$(gh api --paginate "repos/$REPO/rulesets?includes_parents=false" \
+      --jq ".[] | select(.name == \"$1\" and .target == \"$2\" and .source_type == \"Repository\") | .id") || return 1
+  fi
+  printf '%s' "${ids%%$'\n'*}"
+}
+
+# workflow_variable NAME: the value that vars.NAME has in a workflow of this
+# repository: the repository variable, else the organization's. Nothing when unset.
+workflow_variable() {
+  local scope found=""
+  for scope in variables organization-variables; do
+    found=$(gh api --paginate "repos/$REPO/actions/$scope" \
+      --jq ".variables[] | select(.name == \"$1\") | \"=\" + .value") || return 1
+    if [ -n "$found" ]; then break; fi
+  done
+  printf '%s' "${found#=}"
+}
+
+# release_pr_app_id: the numeric id of the release-PR App. release-please.yml
+# mints its token from RELEASE_APP_CLIENT_ID; RELEASE_APP_BOT_LOGIN only signs the
+# commits, but it is the one route to the App's id. So the login's App must have
+# that client id: nothing when a variable is missing or the two disagree.
+release_pr_app_id() {
+  local login client_id app
+  login=$(workflow_variable RELEASE_APP_BOT_LOGIN) || return 1
+  client_id=$(workflow_variable RELEASE_APP_CLIENT_ID) || return 1
+  [[ "$login" =~ ^[A-Za-z0-9-]+\[bot\]$ ]] && [ -n "$client_id" ] || return 0
+  app=$(gh api "apps/${login%\[bot\]}" --jq '"\(.id) \(.client_id)"') || return 1
+  [ "${app#* }" = "$client_id" ] || return 0
+  printf '%s' "${app%% *}"
+}
+
+# ref_ruleset NAME TARGET REF RULES BYPASS: one ruleset body.
+ref_ruleset() {
+  cat <<EOF2
+{
+  "name": "$1",
+  "target": "$2",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["$3"], "exclude": [] } },
+  "rules": [$4],
+  "bypass_actors": [$5]
+}
+EOF2
+}
+
+release_branch_ruleset() {
+  local id body
+  say "Ruleset 'release-verify': only the release-app environment's App creates, moves or deletes release-verify/v*"
+  body=$(ref_ruleset release-verify branch 'refs/heads/release-verify/v*' \
+    '{ "type": "creation" }, { "type": "update" }, { "type": "deletion" }, { "type": "non_fast_forward" }' \
+    "{ \"actor_id\": $RELEASE_ENV_APP_ID, \"actor_type\": \"Integration\", \"bypass_mode\": \"always\" }")
+  id=$(ruleset_id release-verify branch)
+  if [ -n "$id" ]; then
+    api PUT "repos/$REPO/rulesets/$id" "$body"
+  else
+    api POST "repos/$REPO/rulesets" "$body"
+  fi
+  if [ "$DRY_RUN" = true ]; then return 0; fi
+  local active refs
+  active=$(gh api "repos/$REPO/rules/branches/release-verify/v0.0.0" \
+    --jq '[.[].type] | contains(["creation", "deletion", "non_fast_forward", "update"])')
+  if [ "$active" != true ]; then
+    echo "the release-verify ruleset is not active on release-verify/v*; no environment was changed" >&2
+    exit 1
+  fi
+  refs=$(gh api --paginate "repos/$REPO/git/matching-refs/heads/release-verify/" --jq '.[].ref')
+  if [ -n "$refs" ]; then
+    echo "branches exist under release-verify/; no environment was changed:" >&2
+    printf '%s\n' "$refs" >&2
+    echo "A release may be running or have failed: let it finish, or rerun its release.yml run, which deletes the branch." >&2
+    echo "Delete a ref yourself only once you have verified it is stale, with a token of the release-app App," >&2
+    echo "while the release-verify ruleset stays active. Then run this again." >&2
+    exit 1
+  fi
+}
+
+# environment_state NAME: "custom" or "open" for the existing environment NAME,
+# nothing when there is none. Exits on one whose protection rules a PUT would drop.
+environment_state() {
+  local state
+  # GitHub ignores case in environment names: a PUT of 'release' updates 'Release'.
+  state=$(gh api --paginate "repos/$REPO/environments" --jq ".environments[] | select((.name | ascii_downcase) == \"$1\")
+    | if .deployment_branch_policy.custom_branch_policies == true then \"custom\"
+      elif ([.protection_rules[]? | select(.type != \"branch_policy\")] | length) > 0 then \"protected\"
+      else \"open\" end") || return 1
+  if [ "$state" = protected ]; then
+    # A PUT would drop the reviewers or the wait timer.
+    echo "environment $1 has protection rules; set its deployment branches to 'Selected branches', then run this again" >&2
+    exit 1
+  fi
+  printf '%s' "$state"
+}
+
+# release_preflight: refuse a protected release environment before the first write.
+release_preflight() {
+  if [ "$RULESETS" != true ] || [ "$DRY_RUN" = true ]; then return 0; fi
+  environment_state release >/dev/null
+  environment_state release-app >/dev/null
+}
+
+# release_environment NAME BRANCH...: create the environment if it is missing and
+# admit each BRANCH in its deployment branch policy.
+release_environment() {
+  local env=$1 state="" admitted="" branch
+  shift
+  say "Environment '$env': deployments only from $*"
+  if [ "$DRY_RUN" != true ]; then state=$(environment_state "$env"); fi
+  if [ "$state" != custom ]; then
+    api PUT "repos/$REPO/environments/$env" \
+      '{ "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }'
+  fi
+  if [ "$DRY_RUN" != true ]; then
+    admitted=$(gh api --paginate "repos/$REPO/environments/$env/deployment-branch-policies" \
+      --jq '.branch_policies[] | "\(.type) \(.name)"')
+  fi
+  # Every policy, branch or tag, must be one of the BRANCH arguments.
+  local policy extra=""
+  while IFS= read -r policy; do
+    if [ -n "$policy" ] && ! grep -qxF -- "$policy" < <(printf 'branch %s\n' "$@"); then
+      extra="$extra
+  $policy"
+    fi
+  done <<<"$admitted"
+  if [ -n "$extra" ]; then
+    echo "environment $env admits deployments that this setup does not allow:$extra" >&2
+    echo "Those refs can read its secrets. Remove the policies in Settings, Environments (this script deletes" >&2
+    echo "nothing), then run this again. Set no release secret until it passes." >&2
+    exit 1
+  fi
+  for branch in "$@"; do
+    if ! grep -qxF -- "branch $branch" <<<"$admitted"; then
+      api POST "repos/$REPO/environments/$env/deployment-branch-policies" \
+        "{ \"name\": \"$branch\", \"type\": \"branch\" }"
+    fi
+  done
+}
+
+release_label() {
+  local found=""
+  say "Label 'autorelease: tagged': release-after.yml puts it on the released pull request"
+  if [ "$DRY_RUN" != true ]; then
+    found=$(gh api --paginate "repos/$REPO/labels" \
+      --jq '.[] | select(.name | ascii_downcase == "autorelease: tagged") | .name')
+  fi
+  if [ -n "$found" ]; then
+    note "already exists"
+  else
+    api POST "repos/$REPO/labels" \
+      '{ "name": "autorelease: tagged", "color": "ededed", "description": "release-please: this release is published" }'
+  fi
+}
+
+release_tag_rulesets() {
+  local id body
+  say "Ruleset 'release-tag-creation': only the release-app environment's App creates a v* tag"
+  body=$(ref_ruleset release-tag-creation tag 'refs/tags/v*' '{ "type": "creation" }' \
+    "{ \"actor_id\": $RELEASE_ENV_APP_ID, \"actor_type\": \"Integration\", \"bypass_mode\": \"always\" }")
+  id=$(ruleset_id release-tag-creation tag)
+  if [ -n "$id" ]; then
+    api PUT "repos/$REPO/rulesets/$id" "$body"
+  else
+    api POST "repos/$REPO/rulesets" "$body"
+  fi
+
+  say "Ruleset 'release-tag-immutable': nobody moves or deletes a v* tag"
+  # Never updated once it exists: an edit changes updated_at, which the pin records.
+  id=$(ruleset_id release-tag-immutable tag)
+  if [ -n "$id" ]; then
+    note "already exists"
+  else
+    api POST "repos/$REPO/rulesets" "$(ref_ruleset release-tag-immutable tag 'refs/tags/v*' \
+      '{ "type": "update" }, { "type": "deletion" }, { "type": "non_fast_forward" }' '')"
+  fi
+
+  say "Pin the immutable ruleset in .github/release-tag-rulesets.json"
+  if [ "$DRY_RUN" = true ]; then
+    note "would write .github/release-tag-rulesets.json"
+    return 0
+  fi
+  local pins file
+  file="$(cd "$(dirname "$0")/.." && pwd)/.github/release-tag-rulesets.json"
+  # bypass_actors is visible to a repository admin only, so this check is the
+  # admin's; the tag job trusts the pin.
+  id=$(ruleset_id release-tag-immutable tag)
+  pins=$(gh api "repos/$REPO/rulesets/$id" --jq "
+    if .enforcement == \"active\" and .bypass_actors == [] and .conditions.ref_name.exclude == []
+      and (.conditions.ref_name.include | contains([\"refs/tags/v*\"]))
+      and ([.rules[].type] | contains([\"update\", \"deletion\", \"non_fast_forward\"]))
+    then {repo: \"$REPO\", rulesets: {(.id | tostring): {name, updated_at}}}
+    else error(\"release-tag-immutable is not active on v* with no bypass actor and all three rules\") end")
+  if [ -f "$file" ] && [ "$(cat "$file")" = "$pins" ]; then
+    note "unchanged"
+  else
+    printf '%s\n' "$pins" >"$file"
+    note "written: commit it through a reviewed pull request before the first release"
+  fi
+}
+
+release_flow() {
+  if [ "$RULESETS" != true ]; then
+    say "cargo-dist release setup: skipped"
+    note "no rulesets, so release-verify/v* cannot be protected: do not release from this repository"
+    return 0
+  fi
+  local default_branch=main pr_app=""
+  if [ "$DRY_RUN" = true ]; then
+    RELEASE_ENV_APP_ID=${RELEASE_ENV_APP_ID:-APP_ID}
+  else
+    if ! [[ "$RELEASE_ENV_APP_ID" =~ ^[1-9][0-9]*$ ]]; then
+      echo "the cargo-dist release setup needs the numeric id of the release-app environment's App; nothing of it was changed." >&2
+      echo "  env RELEASE_ENV_APP_ID=\$(gh api apps/APP-SLUG --jq .id) bash scripts/setup-repo.sh" >&2
+      exit 1
+    fi
+    pr_app=$(release_pr_app_id)
+    if ! [[ "$pr_app" =~ ^[0-9]+$ ]]; then
+      echo "cannot tell which App opens release pull requests; nothing of the release setup was changed." >&2
+      echo "Set the variables RELEASE_APP_CLIENT_ID and RELEASE_APP_BOT_LOGIN (repository, else organization)" >&2
+      echo "to the client id and bot login of that one App, then run this again." >&2
+      exit 1
+    fi
+    if [ "$RELEASE_ENV_APP_ID" = "$pr_app" ]; then
+      echo "RELEASE_ENV_APP_ID is the release-PR App ($pr_app); nothing of the release setup was changed." >&2
+      echo "Its key is an organization secret that every branch can read, and an environment copy does not" >&2
+      echo "narrow that. Use a second App whose key only the release-app environment holds." >&2
+      exit 1
+    fi
+    default_branch=$(gh api "repos/$REPO" --jq .default_branch)
+  fi
+  release_branch_ruleset
+  release_environment release 'release-verify/v*'
+  # release-dispatch.yml runs in release-app on the default branch.
+  release_environment release-app 'release-verify/v*' "$default_branch"
+  release_tag_rulesets
+  release_label
+
+  say "Release secrets: set them on the environments (a called workflow sees no other secret)"
+  note "gh secret set MINISIGN_SECRET_KEY --env release --repo $REPO   # MINISIGN_PASSWORD too for an encrypted key"
+  note "in release-app, the client id and key of the App $RELEASE_ENV_APP_ID, never of the release-PR App:"
+  note "gh variable set RELEASE_APP_CLIENT_ID --env release-app --repo $REPO"
+  note "gh secret set RELEASE_APP_PRIVATE_KEY --env release-app --repo $REPO"
+  note "commit the minisign public key as keys/release.pub"
+}
+{%- endraw %}
+{%- endif %}
+{%- raw %}
 
 preflight
+{%- endraw %}
+{%- if ctx.rust_bin %}
+release_preflight
+{%- endif %}
+{%- raw %}
 merge_settings
 security_settings
 actions_settings
@@ -347,5 +629,10 @@ repo_level_secrets
 renovate
 pages
 cla
+{%- endraw %}
+{%- if ctx.rust_bin %}
+release_flow
+{%- endif %}
+{%- raw %}
 if [ "$DRY_RUN" = true ]; then say "Dry run done: nothing changed"; else say "Done"; fi
 {%- endraw %}

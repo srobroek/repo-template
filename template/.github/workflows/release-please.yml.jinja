@@ -2,7 +2,12 @@
 {{ ctx.header }}
 ---
 # On every push to main, release-please opens or updates the release PR;
+{%- if ctx.rust_bin %}
+# merging that PR starts release-dispatch.yml, and dist's release.yml creates the
+# tag vX.Y.Z and the GitHub release. It runs as the
+{%- else %}
 # merging that PR tags vX.Y.Z and publishes the GitHub release. It runs as the
+{%- endif %}
 # release App (vars.RELEASE_APP_CLIENT_ID, secrets.RELEASE_APP_PRIVATE_KEY,
 # vars.RELEASE_APP_BOT_LOGIN), so the release PR triggers CI. Without the App
 # variables it falls back to github.token, and CI does not run on that PR.

@@ -1,0 +1,5 @@
+//! The `{{ project_name }}` command.
+
+fn main() {
+    println!("{}", {{ project_name | replace('-', '_') }}::greeting("world"));
+}

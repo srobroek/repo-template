@@ -76,7 +76,10 @@ log "the ci-workflows pin, its interface and the managed-CI header"
 # actionlint, zizmor and pinact check the rest in `task ci` below.
 uvx --quiet --with pyyaml python "$root/tests/callers.py" .github/workflows ${CIWF_SOURCE:+--source "$CIWF_SOURCE"} ||
   fail "a ci-workflows call does not match the workflow it pins"
+# cargo-dist generates release.yml of a Rust binary (dist-workspace.toml); the
+# dist check below holds it to dist's output.
 while IFS= read -r f; do
+  if [ -f dist-workspace.toml ] && [ "$f" = .github/workflows/release.yml ]; then continue; fi
   [ "$(head -n 1 "$f")" = "$header" ] || fail "$f does not start with the managed-CI header"
 done < <(find .github/workflows -name '*.yml')
 # Jobs and steps (the composite actions) pin the same commit and tag as the
@@ -201,11 +204,12 @@ mkdir -p "$scratch/bin"
 ln -s "$root/tests/gh-stub.sh" "$scratch/bin/gh"
 printf '#!/bin/sh\nexit 1\n' >"$scratch/bin/fnox"
 chmod +x "$scratch/bin/fnox"
+# The cargo-dist release setup needs the release-app environment App's id; other renders ignore it.
+export RELEASE_ENV_APP_ID=123456
+mkdir "$scratch/gh-state"
 for run in first rerun; do
   : >"$scratch/gh-$run.log"
-  ruleset_id=""
-  if [ "$run" = rerun ]; then ruleset_id=42; fi
-  if ! GH_LOG=$scratch/gh-$run.log GH_RULESET_ID=$ruleset_id PATH="$scratch/bin:$PATH" \
+  if ! GH_LOG=$scratch/gh-$run.log GH_STATE=$scratch/gh-state PATH="$scratch/bin:$PATH" \
     bash scripts/setup-repo.sh >"$scratch/setup-$run.out" 2>&1; then
     cat "$scratch/setup-$run.out"
     fail "setup-repo.sh failed on the $run run"
@@ -240,6 +244,28 @@ else
   grep -qx "POST repos/$repo/rulesets" "$scratch/gh-first.log" || fail "the first run created no ruleset"
   grep -qx "PUT repos/$repo/rulesets/42" "$scratch/gh-rerun.log" || fail "the rerun did not update the ruleset"
   if grep -qx "POST repos/$repo/rulesets" "$scratch/gh-rerun.log"; then fail "the rerun created a second ruleset"; fi
+  # The expected queue comes from the answer set, not from the script under test:
+  # GitHub offers one only on a public, organization-owned repository.
+  # release-dispatch.yml releases nothing when a release PR lands inside a batch.
+  limits='[]'
+  if grep -qx 'visibility: public' "$answers" && grep -qx 'owner_type: organization' "$answers"; then
+    limits='[5]'
+    if grep -qx 'rust_binary: true' "$answers"; then limits='[1]'; fi
+  fi
+  jq -e --argjson limits "$limits" '[.[] | select(.name == "main") | .rules[] | select(.type == "merge_queue")
+    | .parameters.max_entries_to_merge] == $limits' "$scratch/gh-state/rulesets" >/dev/null ||
+    fail "max_entries_to_merge of the main ruleset's merge queues is not $limits"
+fi
+
+if [ -f dist-workspace.toml ]; then
+  log "the cargo-dist release settings: setup-repo.sh and release-after.yml (tests/release_setup.sh)"
+  bash "$root/tests/release_setup.sh" "$dest" || fail "the cargo-dist release settings"
+
+  log "release.yml is what dist generates, and dist plans the release"
+  # The version dist-workspace.toml pins.
+  dist_version=$(sed -n 's/^cargo-dist-version = "\(.*\)"$/\1/p' dist-workspace.toml)
+  mise exec "cargo-dist@$dist_version" -- dist generate --check || fail "release.yml differs from dist generate"
+  mise exec "cargo-dist@$dist_version" -- dist plan --tag v0.1.0 || fail "dist plan failed"
 fi
 
 git add -A
