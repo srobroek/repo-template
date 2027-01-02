@@ -21,6 +21,13 @@ VISIBILITY='{{ visibility }}'
 RULESETS={{ 'true' if ctx.rulesets else 'false' }}
 # GitHub offers a merge queue only on public, organization-owned repositories.
 MERGE_QUEUE={{ 'true' if ctx.merge_queue else 'false' }}
+{%- if ctx.rust_bin %}
+# release-dispatch.yml compares only the pushed head with its parent, so a batch
+# that ends after the release PR releases nothing: merge one entry at a time.
+MAX_ENTRIES_TO_MERGE=1
+{%- else %}
+MAX_ENTRIES_TO_MERGE=5
+{%- endif %}
 # No organization secrets or variables reach this repository.
 REPO_LEVEL_SECRETS={{ 'true' if ctx.repo_level_secrets else 'false' }}
 # {{ license }}: copyleft licences need a CLA.
@@ -180,7 +187,7 @@ ruleset_body() {
     queue=',
     { "type": "merge_queue", "parameters": {
       "merge_method": "SQUASH", "grouping_strategy": "ALLGREEN",
-      "max_entries_to_build": 5, "max_entries_to_merge": 5,
+      "max_entries_to_build": 5, "max_entries_to_merge": '"$MAX_ENTRIES_TO_MERGE"',
       "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 0,
       "check_response_timeout_minutes": 60 } }'
   else
@@ -443,7 +450,8 @@ release_environment() {
   shift
   say "Environment '$env': deployments only from $*"
   if [ "$DRY_RUN" != true ]; then
-    state=$(gh api --paginate "repos/$REPO/environments" --jq ".environments[] | select(.name == \"$env\")
+    # GitHub ignores case in environment names: a PUT of 'release' updates 'Release'.
+    state=$(gh api --paginate "repos/$REPO/environments" --jq ".environments[] | select((.name | ascii_downcase) == \"$env\")
       | if .deployment_branch_policy.custom_branch_policies == true then \"custom\"
         elif ([.protection_rules[]? | select(.type != \"branch_policy\")] | length) > 0 then \"protected\"
         else \"open\" end")

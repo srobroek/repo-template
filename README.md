@@ -150,7 +150,9 @@ moves the pin, and `copier update` carries it into existing repositories.
   `allow-dirty`.
 - A `dist-plan` job in `ci.yml`, which `ci-gate` requires.
 - `release-dispatch.yml` creates `release-verify/vX.Y.Z` at the release PR's
-  merge commit and dispatches `release.yml` on it.
+  merge commit and dispatches `release.yml` on it. The merge queue merges one
+  pull request at a time, because the dispatcher compares only the pushed head
+  with its parent.
 - `release-evidence.yml` requires a successful `merge_group` run of `ci.yml` at
   that commit. `release-publish.yml` signs with minisign and creates the tag.
   `release-after.yml` relabels the PR and deletes the branch.

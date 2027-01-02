@@ -8,7 +8,8 @@
 #
 # The directory $GH_STATE (default: $GH_LOG.state) keeps what a rerun sees:
 # rulesets (the main ruleset gets id 42, any other 101 and up), environments,
-# policies ("env type name" lines), labels (the repository's), pr-labels (of the
+# policies ("env type name" lines; an environments line "NAME reviewers" has
+# required reviewers and no branch policy), labels (the repository's), pr-labels (of the
 # release PR, number 7, merge commit abc) and refs ("ref sha" lines). $GH_STATE/calls
 # logs each POST and PUT with the ruleset name.
 #
@@ -185,10 +186,15 @@ case "$method $path" in
       echo "gh stub: HTTP 502" >&2
       exit 1
     fi
-    reply "$(names "$state/environments" |
-      jq '{environments: map(. + {deployment_branch_policy: {custom_branch_policies: true}, protection_rules: []})}')"
+    reply "$(jq -R 'split(" ") | {name: .[0]} + if .[1] == "reviewers"
+      then {deployment_branch_policy: null, protection_rules: [{type: "required_reviewers"}]}
+      else {deployment_branch_policy: {custom_branch_policies: true}, protection_rules: []} end' "$state/environments" |
+      jq -s '{environments: .}')"
     ;;
-  "PUT repos/"*/environments/*) echo "${path##*/}" >>"$state/environments" ;;
+  "PUT repos/"*/environments/*)
+    # GitHub ignores case in environment names.
+    grep -qiE "^${path##*/}( |\$)" "$state/environments" || echo "${path##*/}" >>"$state/environments"
+    ;;
   "GET repos/"*/deployment-branch-policies)
     env=${path%/deployment-branch-policies}
     reply "$(jq -R --arg env "${env##*/}" 'split(" ") | select(.[0] == $env) | {type: .[1], name: .[2]}' "$state/policies" |

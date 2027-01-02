@@ -123,6 +123,13 @@ for extra in 'release branch main' 'release tag release-verify/v*' 'release-app 
   if grep -q '^DELETE ' "$log"; then bad "it deleted a setting"; fi
 done
 
+# ---- an existing environment whose name differs only in case ----
+new_case protected-environment-other-case
+echo 'Release reviewers' >"$state/environments"
+if setup; then bad "setup-repo.sh went on past the protected environment 'Release'"; fi
+no_release_change
+grep -qF 'environment release has protection rules' "$out" || bad "not refused for its protection: $(tail -n 3 "$out")"
+
 # ---- P1-4: the released PR gets 'autorelease: tagged', and a rerun passes ----
 release_after_step() {
   uvx --quiet --with pyyaml python -c 'import sys, yaml
