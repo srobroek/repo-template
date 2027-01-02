@@ -43,7 +43,7 @@ has:Taskfile.yml:test-heavy:
 file+Taskfile.yml
 file+.taskrc.yml
 file-justfile
-has:Taskfile.yml:?ref=v3.8.1
+has:Taskfile.yml:?ref=v3.16.0
 has:.gitignore:.task/
 ci+format('ci-pr-{0}', github.event.pull_request.number)
 ci+heavy-label: ""
