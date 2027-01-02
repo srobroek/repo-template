@@ -1,0 +1,16 @@
+# release.yml is cargo-dist's generated file and stays unedited (dist generate
+# --check), so these rules skip that file only. Every other workflow keeps them.
+# ci-workflows docs/cargo-dist.md, "Limits", names what stays open.
+rules:
+  excessive-permissions:
+    ignore:
+      - release.yml
+  secrets-inherit:
+    ignore:
+      - release.yml
+  template-injection:
+    ignore:
+      - release.yml
+  unpinned-images:
+    ignore:
+      - release.yml

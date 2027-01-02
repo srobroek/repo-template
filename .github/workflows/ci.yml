@@ -111,6 +111,15 @@ jobs:
     with:
       set: rust
 
+  generate-rust-bin:
+    needs: plan
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['generate-rust-bin'] }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/render.yml # zizmor: ignore[self-repository] (a local reusable workflow)
+    with:
+      set: rust-bin
+
   generate-python:
     needs: plan
     if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['generate-python'] }}
@@ -200,7 +209,7 @@ jobs:
   # The required check: fails on a draft and unless every selected job passed.
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, lint, lint-all, generate-rust, generate-python, generate-ts, generate-go, generate-shell, generate-terraform, generate-everything, update]
+    needs: [plan, lint, lint-all, generate-rust, generate-rust-bin, generate-python, generate-ts, generate-go, generate-shell, generate-terraform, generate-everything, update]
     permissions: {}
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@f1a83732a5cf5fa5349ee0bcdf66a12e9eab0215 # v3.8.1
     with:

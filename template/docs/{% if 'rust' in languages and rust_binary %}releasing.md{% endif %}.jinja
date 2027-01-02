@@ -1,0 +1,84 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+# Releasing
+
+`{{ project_name }}` releases with cargo-dist, as
+[ci-workflows docs/cargo-dist.md](https://github.com/sjors-agentic/ci-workflows/blob/main/docs/cargo-dist.md)
+describes. `.github/workflows/release.yml` is dist's generated file: never edit
+it. Change `dist-workspace.toml`, run `dist generate` and commit the result.
+
+## Set up, ruleset first
+
+Do this once, before the first release.
+
+1. Install the release App on the repository with Contents: write, and look up
+   its numeric id: `gh api apps/APP-SLUG --jq .id`.
+2. Run the settings script with that id, as a repository admin:
+
+   ```sh
+   env RELEASE_APP_ID=123456 bash scripts/setup-repo.sh
+   ```
+
+   It does these steps in this order, and you can run it again:
+
+   1. Creates the `release-verify` branch ruleset: only the release App creates,
+      updates, deletes or force-pushes `release-verify/v*`.
+   2. Stops unless the ruleset is active and no branch exists under
+      `release-verify/`.
+   3. Creates the `release` and `release-app` environments. `release` admits
+      `release-verify/v*`, and `release-app` admits it and the default branch.
+   4. Creates the `release-tag-creation` ruleset (only the release App creates a
+      `v*` tag) and the `release-tag-immutable` ruleset (nobody moves or deletes
+      one).
+   5. Writes `.github/release-tag-rulesets.json`, the pin of the immutable
+      ruleset.
+
+   Never create the environments before the branch ruleset. Without it, anyone
+   with write access could push a `release-verify/v*` branch with edited
+   workflows and run them with the signing key.
+3. Set the release secrets on the environments. The shared workflows read them
+   from there only, not from organization or repository secrets:
+
+   ```sh
+   gh secret set MINISIGN_SECRET_KEY --env release --repo {{ ctx.repo }}
+   gh variable set RELEASE_APP_CLIENT_ID --env release-app --repo {{ ctx.repo }}
+   gh secret set RELEASE_APP_PRIVATE_KEY --env release-app --repo {{ ctx.repo }}
+   ```
+
+   For an encrypted key, set `MINISIGN_PASSWORD` on `release` too.
+4. Commit the minisign public key as `keys/release.pub`, and commit
+   `.github/release-tag-rulesets.json`, through a reviewed pull request. An edit
+   of the immutable ruleset changes its `updated_at` and stops the next release
+   until an admin runs the script and commits the new pin.
+
+## What a release does
+
+1. Merging the release PR moves the version. release-please creates no tag and
+   no release (`skip-github-release`).
+2. `release-dispatch.yml` creates `release-verify/vX.Y.Z` at the merge commit and
+   dispatches `release.yml` on it, so a later push to the default branch cannot
+   change what is released.
+3. `release.yml` runs no tests. `release-evidence.yml` passes only when a
+   first-attempt `merge_group` run of `ci.yml` succeeded at that commit.
+4. `release-publish.yml` signs every asset with minisign, then creates the tag
+   with the release App.
+5. dist creates the GitHub release with every asset and signature.
+6. `release-after.yml` relabels the release PR `autorelease: tagged` and deletes
+   the branch.
+
+A release that fails before `announce` keeps its branch; rerun the run. To
+release another commit as that version, delete the branch with the App first.
+
+## Checks and limits
+
+- The `dist-plan` job of `ci.yml` runs `dist generate --check` and `dist plan`
+  on pull requests and in the merge queue.
+- A cargo-dist upgrade changes `cargo-dist-version` in `dist-workspace.toml`,
+  `dist-version` and `dist-sha256` in the `dist-plan` job, and the regenerated
+  `release.yml`, in one pull request.
+- The generated plan and build jobs install dist with its installer script and
+  check no digest. `.github/zizmor.yml` and `.github/actionlint.yaml` ignore
+  findings for `release.yml` only.
+- The crate has `publish = false`: nothing goes to crates.io.
+- Only a public organization repository can release this way. A user-owned or
+  private repository has no merge queue, so no `merge_group` run exists for the
+  evidence job to accept.

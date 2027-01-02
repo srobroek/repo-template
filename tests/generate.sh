@@ -76,7 +76,10 @@ log "the ci-workflows pin, its interface and the managed-CI header"
 # actionlint, zizmor and pinact check the rest in `task ci` below.
 uvx --quiet --with pyyaml python "$root/tests/callers.py" .github/workflows ${CIWF_SOURCE:+--source "$CIWF_SOURCE"} ||
   fail "a ci-workflows call does not match the workflow it pins"
+# cargo-dist generates release.yml of a Rust binary (dist-workspace.toml); the
+# dist check below holds it to dist's output.
 while IFS= read -r f; do
+  if [ -f dist-workspace.toml ] && [ "$f" = .github/workflows/release.yml ]; then continue; fi
   [ "$(head -n 1 "$f")" = "$header" ] || fail "$f does not start with the managed-CI header"
 done < <(find .github/workflows -name '*.yml')
 # Jobs and steps (the composite actions) pin the same commit and tag as the
@@ -201,11 +204,13 @@ mkdir -p "$scratch/bin"
 ln -s "$root/tests/gh-stub.sh" "$scratch/bin/gh"
 printf '#!/bin/sh\nexit 1\n' >"$scratch/bin/fnox"
 chmod +x "$scratch/bin/fnox"
+# The cargo-dist release setup needs the release App's id; other renders ignore it.
+export RELEASE_APP_ID=123456
+mkdir "$scratch/gh-state"
+cp scripts/setup-repo.sh "$scratch/setup-repo.sh.orig"
 for run in first rerun; do
   : >"$scratch/gh-$run.log"
-  ruleset_id=""
-  if [ "$run" = rerun ]; then ruleset_id=42; fi
-  if ! GH_LOG=$scratch/gh-$run.log GH_RULESET_ID=$ruleset_id PATH="$scratch/bin:$PATH" \
+  if ! GH_LOG=$scratch/gh-$run.log GH_STATE=$scratch/gh-state PATH="$scratch/bin:$PATH" \
     bash scripts/setup-repo.sh >"$scratch/setup-$run.out" 2>&1; then
     cat "$scratch/setup-$run.out"
     fail "setup-repo.sh failed on the $run run"
@@ -240,6 +245,49 @@ else
   grep -qx "POST repos/$repo/rulesets" "$scratch/gh-first.log" || fail "the first run created no ruleset"
   grep -qx "PUT repos/$repo/rulesets/42" "$scratch/gh-rerun.log" || fail "the rerun did not update the ruleset"
   if grep -qx "POST repos/$repo/rulesets" "$scratch/gh-rerun.log"; then fail "the rerun created a second ruleset"; fi
+fi
+
+if [ -f dist-workspace.toml ]; then
+  log "setup-repo.sh: the cargo-dist release setup, ruleset first, and idempotent"
+  line() { grep -nxF -- "$1" "$scratch/gh-first.log" | head -n 1 | cut -d: -f1; }
+  ruleset_post=$(grep -nx "POST repos/$repo/rulesets release-verify" "$scratch/gh-state/calls" | head -n 1 | cut -d: -f1)
+  env_put=$(grep -n "^PUT repos/$repo/environments/" "$scratch/gh-state/calls" | head -n 1 | cut -d: -f1)
+  [ -n "$ruleset_post" ] && [ -n "$env_put" ] && [ "$ruleset_post" -lt "$env_put" ] ||
+    fail "the release-verify ruleset was not created before the first environment"
+  [ -n "$(line "GET repos/$repo/git/matching-refs/heads/release-verify/")" ] || fail "the namespace was not checked"
+  want_policies='release release-verify/v*
+release-app main
+release-app release-verify/v*'
+  [ "$(sort "$scratch/gh-state/policies")" = "$want_policies" ] || fail "the environments admit: $(cat "$scratch/gh-state/policies")"
+  if grep -E "^POST |^PUT repos/$repo/environments/" "$scratch/gh-rerun.log" | grep -v '/immutable-releases'; then
+    fail "the rerun created a ruleset, an environment or a branch policy again"
+  fi
+  if grep -qx "PUT repos/$repo/rulesets/103" "$scratch/gh-rerun.log"; then fail "the rerun updated the pinned ruleset"; fi
+  jq -e --arg repo "$repo" '.repo == $repo and (.rulesets["103"].name == "release-tag-immutable")' \
+    .github/release-tag-rulesets.json >/dev/null || fail "no pin of the immutable tag ruleset"
+  rm .github/release-tag-rulesets.json
+  # A branch already in the namespace stops the run before any environment changes.
+  : >"$scratch/gh-leftover.log"
+  mkdir "$scratch/gh-leftover"
+  if GH_LOG=$scratch/gh-leftover.log GH_STATE=$scratch/gh-leftover GH_RELEASE_REFS=refs/heads/release-verify/v0.1.0 \
+    PATH="$scratch/bin:$PATH" bash scripts/setup-repo.sh >"$scratch/setup-leftover.out" 2>&1; then
+    fail "setup-repo.sh went on with a branch under release-verify/"
+  fi
+  if grep -q '/environments' "$scratch/gh-leftover.log"; then fail "an environment call with a branch under release-verify/"; fi
+  # Without the App id, no release setup call is made.
+  : >"$scratch/gh-noapp.log"
+  mkdir "$scratch/gh-noapp"
+  if GH_LOG=$scratch/gh-noapp.log GH_STATE=$scratch/gh-noapp RELEASE_APP_ID='' PATH="$scratch/bin:$PATH" \
+    bash scripts/setup-repo.sh >"$scratch/setup-noapp.out" 2>&1; then
+    fail "setup-repo.sh set up the release without RELEASE_APP_ID"
+  fi
+  if grep -q '/environments' "$scratch/gh-noapp.log"; then fail "an environment call without RELEASE_APP_ID"; fi
+
+  log "release.yml is what dist generates, and dist plans the release"
+  # The version dist-workspace.toml pins.
+  dist_version=$(sed -n 's/^cargo-dist-version = "\(.*\)"$/\1/p' dist-workspace.toml)
+  mise exec "cargo-dist@$dist_version" -- dist generate --check || fail "release.yml differs from dist generate"
+  mise exec "cargo-dist@$dist_version" -- dist plan --tag v0.1.0 || fail "dist plan failed"
 fi
 
 git add -A

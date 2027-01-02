@@ -1,0 +1,36 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# release.yml's publish job, in order: sign every release asset with minisign
+# (the release environment's key, verified against keys/release.pub), then create
+# the tag with the release App. The tag job requires the pins that
+# scripts/setup-repo.sh writes. The crate has publish = false, so nothing goes to
+# crates.io.
+name: release-publish
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  sign:
+    permissions:
+      contents: read
+    uses: {{ ctx.uses('cargo-dist-sign') }}
+    with:
+      plan: {% raw %}${{ inputs.plan }}{% endraw %}
+      public-key: keys/release.pub
+      environment: release
+
+  tag:
+    needs: sign
+    permissions: {}
+    uses: {{ ctx.uses('cargo-dist-tag') }}
+    with:
+      plan: {% raw %}${{ inputs.plan }}{% endraw %}
+      ruleset-pins: .github/release-tag-rulesets.json

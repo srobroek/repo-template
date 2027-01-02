@@ -1,0 +1,24 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# Starts release.yml for a merged release PR: it creates release-verify/vX.Y.Z at
+# the merge commit with the release App and dispatches on that branch. A workflow
+# of its own with no concurrency group, so a later push never replaces the merge
+# commit's run. The App comes from the release-app environment
+# (scripts/setup-repo.sh).
+# https://github.com/sjors-agentic/ci-workflows/blob/main/docs/cargo-dist.md
+name: release-dispatch
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  dispatch:
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+    uses: {{ ctx.uses('cargo-dist-dispatch') }}

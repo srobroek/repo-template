@@ -1,6 +1,8 @@
 {#- Values derived from the answers, shared by every template file:
     {% import "includes/ctx.jinja" as ctx with context %} -#}
 {%- set rust = 'rust' in languages -%}
+{#- A Rust binary released with cargo-dist; the question exists only for a Rust project. -#}
+{%- set rust_bin = rust and rust_binary -%}
 {%- set python = 'python' in languages -%}
 {#- The question exists only for a Python project; `and` stops before it is read. -#}
 {%- set pytest_defaults = python and python_test_defaults -%}

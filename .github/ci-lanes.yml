@@ -41,8 +41,8 @@ lanes:
       - "!tests/prek_baseline.py"
       - "!tests/manifests.py"
       - "!tests/gh-stub.sh"
-      - "!tests/answers/{everything,go,python,rust,shell,terraform,ts}.yml"
-      - "!tests/expect/{everything,go,python,rust,shell,terraform,ts}.txt"
+      - "!tests/answers/{everything,go,python,rust,rust-bin,shell,terraform,ts}.yml"
+      - "!tests/expect/{everything,go,python,rust,rust-bin,shell,terraform,ts}.txt"
   update:
     paths:
       - "**"
@@ -63,10 +63,10 @@ lanes:
       - "!tests/prek_baseline.py"
       - "!tests/manifests.py"
       - "!tests/gh-stub.sh"
-      - "!tests/answers/{everything,go,python,rust,shell,terraform,ts}.yml"
+      - "!tests/answers/{everything,go,python,rust,rust-bin,shell,terraform,ts}.yml"
       # update.sh renders the shell answer set.
       - "tests/answers/shell.yml"
-      - "!tests/expect/{everything,go,python,rust,shell,terraform,ts}.txt"
+      - "!tests/expect/{everything,go,python,rust,rust-bin,shell,terraform,ts}.txt"
   generate-rust:
     paths:
       - "**"
@@ -82,10 +82,30 @@ lanes:
       - "!.github/workflows/release-please.yml"
       - "!tests/update.sh"
       - "!tests/validators.sh"
-      - "!tests/answers/{everything,go,python,rust,shell,terraform,ts}.yml"
+      - "!tests/answers/{everything,go,python,rust,rust-bin,shell,terraform,ts}.yml"
       - "tests/answers/rust.yml"
-      - "!tests/expect/{everything,go,python,rust,shell,terraform,ts}.txt"
+      - "!tests/expect/{everything,go,python,rust,rust-bin,shell,terraform,ts}.txt"
       - "tests/expect/rust.txt"
+
+  generate-rust-bin:
+    paths:
+      - "**"
+      - "!README.md"
+      - "!CHANGELOG.md"
+      - "!LICENSE"
+      - "!.gitignore"
+      - "!.markdownlint-cli2.yaml"
+      - "!.pre-commit-config.yaml"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
+      - "!renovate.json"
+      - "!.github/workflows/release-please.yml"
+      - "!tests/update.sh"
+      - "!tests/validators.sh"
+      - "!tests/answers/{everything,go,python,rust,rust-bin,shell,terraform,ts}.yml"
+      - "tests/answers/rust-bin.yml"
+      - "!tests/expect/{everything,go,python,rust,rust-bin,shell,terraform,ts}.txt"
+      - "tests/expect/rust-bin.txt"
 
   generate-python:
     paths:
@@ -102,9 +122,9 @@ lanes:
       - "!.github/workflows/release-please.yml"
       - "!tests/update.sh"
       - "!tests/validators.sh"
-      - "!tests/answers/{everything,go,python,rust,shell,terraform,ts}.yml"
+      - "!tests/answers/{everything,go,python,rust,rust-bin,shell,terraform,ts}.yml"
       - "tests/answers/python.yml"
-      - "!tests/expect/{everything,go,python,rust,shell,terraform,ts}.txt"
+      - "!tests/expect/{everything,go,python,rust,rust-bin,shell,terraform,ts}.txt"
       - "tests/expect/python.txt"
 
   generate-ts:
@@ -122,9 +142,9 @@ lanes:
       - "!.github/workflows/release-please.yml"
       - "!tests/update.sh"
       - "!tests/validators.sh"
-      - "!tests/answers/{everything,go,python,rust,shell,terraform,ts}.yml"
+      - "!tests/answers/{everything,go,python,rust,rust-bin,shell,terraform,ts}.yml"
       - "tests/answers/ts.yml"
-      - "!tests/expect/{everything,go,python,rust,shell,terraform,ts}.txt"
+      - "!tests/expect/{everything,go,python,rust,rust-bin,shell,terraform,ts}.txt"
       - "tests/expect/ts.txt"
 
   generate-go:
@@ -142,9 +162,9 @@ lanes:
       - "!.github/workflows/release-please.yml"
       - "!tests/update.sh"
       - "!tests/validators.sh"
-      - "!tests/answers/{everything,go,python,rust,shell,terraform,ts}.yml"
+      - "!tests/answers/{everything,go,python,rust,rust-bin,shell,terraform,ts}.yml"
       - "tests/answers/go.yml"
-      - "!tests/expect/{everything,go,python,rust,shell,terraform,ts}.txt"
+      - "!tests/expect/{everything,go,python,rust,rust-bin,shell,terraform,ts}.txt"
       - "tests/expect/go.txt"
 
   generate-shell:
@@ -162,9 +182,9 @@ lanes:
       - "!.github/workflows/release-please.yml"
       - "!tests/update.sh"
       - "!tests/validators.sh"
-      - "!tests/answers/{everything,go,python,rust,shell,terraform,ts}.yml"
+      - "!tests/answers/{everything,go,python,rust,rust-bin,shell,terraform,ts}.yml"
       - "tests/answers/shell.yml"
-      - "!tests/expect/{everything,go,python,rust,shell,terraform,ts}.txt"
+      - "!tests/expect/{everything,go,python,rust,rust-bin,shell,terraform,ts}.txt"
       - "tests/expect/shell.txt"
 
   generate-terraform:
@@ -182,9 +202,9 @@ lanes:
       - "!.github/workflows/release-please.yml"
       - "!tests/update.sh"
       - "!tests/validators.sh"
-      - "!tests/answers/{everything,go,python,rust,shell,terraform,ts}.yml"
+      - "!tests/answers/{everything,go,python,rust,rust-bin,shell,terraform,ts}.yml"
       - "tests/answers/terraform.yml"
-      - "!tests/expect/{everything,go,python,rust,shell,terraform,ts}.txt"
+      - "!tests/expect/{everything,go,python,rust,rust-bin,shell,terraform,ts}.txt"
       - "tests/expect/terraform.txt"
 
   generate-everything:
@@ -202,9 +222,9 @@ lanes:
       - "!.github/workflows/release-please.yml"
       - "!tests/update.sh"
       - "!tests/validators.sh"
-      - "!tests/answers/{everything,go,python,rust,shell,terraform,ts}.yml"
+      - "!tests/answers/{everything,go,python,rust,rust-bin,shell,terraform,ts}.yml"
       - "tests/answers/everything.yml"
-      - "!tests/expect/{everything,go,python,rust,shell,terraform,ts}.txt"
+      - "!tests/expect/{everything,go,python,rust,rust-bin,shell,terraform,ts}.txt"
       - "tests/expect/everything.txt"
 
 # force overrides paths, never tiers. Setting it replaces v3's default (push, schedule and

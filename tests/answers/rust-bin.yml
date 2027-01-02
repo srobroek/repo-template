@@ -1,0 +1,14 @@
+---
+# A Rust binary released with cargo-dist (rust_binary). Public, organization-owned:
+# merge queue. require_rc stays off, as the answer requires.
+project_name: demo-bin
+project_description: Rust command-line tool
+github_owner: example-org
+owner_type: organization
+visibility: public
+languages: [rust]
+rust_binary: true
+license: Apache-2.0
+docs_site: false
+beads: embedded
+speckit: false

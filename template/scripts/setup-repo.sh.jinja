@@ -335,6 +335,189 @@ cla() {
     note "the ruleset requires $CLA_CONTEXT: link the CLA before the first pull request, or nothing can merge"
   fi
 }
+{%- endraw %}
+{%- if ctx.rust_bin %}
+{%- raw %}
+
+# ---- cargo-dist release ----
+# ci-workflows docs/cargo-dist.md, "Repository setup, ruleset first". The order
+# matters: the environments admit release-verify/v* only after the branch ruleset
+# protects that namespace and no branch is in it. Without the ruleset, anyone
+# with write access could push such a branch with edited workflows and run them
+# with the signing key.
+#
+# RELEASE_APP_ID is the release App's numeric id, the only bypass actor:
+#   gh api apps/APP-SLUG --jq .id
+RELEASE_APP_ID=${RELEASE_APP_ID:-}
+
+# ruleset_id NAME TARGET: the id of this repository's own ruleset, or nothing.
+ruleset_id() {
+  local ids=""
+  if [ "$DRY_RUN" != true ]; then
+    ids=$(gh api --paginate "repos/$REPO/rulesets?includes_parents=false" \
+      --jq ".[] | select(.name == \"$1\" and .target == \"$2\" and .source_type == \"Repository\") | .id")
+  fi
+  printf '%s' "${ids%%$'\n'*}"
+}
+
+# ref_ruleset NAME TARGET REF RULES BYPASS: one ruleset body.
+ref_ruleset() {
+  cat <<EOF2
+{
+  "name": "$1",
+  "target": "$2",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["$3"], "exclude": [] } },
+  "rules": [$4],
+  "bypass_actors": [$5]
+}
+EOF2
+}
+
+release_branch_ruleset() {
+  local id body
+  say "Ruleset 'release-verify': only the release App creates, moves or deletes release-verify/v*"
+  body=$(ref_ruleset release-verify branch 'refs/heads/release-verify/v*' \
+    '{ "type": "creation" }, { "type": "update" }, { "type": "deletion" }, { "type": "non_fast_forward" }' \
+    "{ \"actor_id\": $RELEASE_APP_ID, \"actor_type\": \"Integration\", \"bypass_mode\": \"always\" }")
+  id=$(ruleset_id release-verify branch)
+  if [ -n "$id" ]; then
+    api PUT "repos/$REPO/rulesets/$id" "$body"
+  else
+    api POST "repos/$REPO/rulesets" "$body"
+  fi
+  if [ "$DRY_RUN" = true ]; then return 0; fi
+  local active refs
+  active=$(gh api "repos/$REPO/rules/branches/release-verify/v0.0.0" \
+    --jq '[.[].type] | contains(["creation", "deletion", "non_fast_forward", "update"])')
+  if [ "$active" != true ]; then
+    echo "the release-verify ruleset is not active on release-verify/v*; no environment was changed" >&2
+    exit 1
+  fi
+  refs=$(gh api --paginate "repos/$REPO/git/matching-refs/heads/release-verify/" --jq '.[].ref')
+  if [ -n "$refs" ]; then
+    echo "branches exist under release-verify/; no environment was changed:" >&2
+    printf '%s\n' "$refs" >&2
+    echo "delete them (ci-workflows docs/cargo-dist.md, setup step 3), then run this again" >&2
+    exit 1
+  fi
+}
+
+# release_environment NAME BRANCH...: create the environment if it is missing and
+# admit each BRANCH in its deployment branch policy.
+release_environment() {
+  local env=$1 state="" admitted="" branch
+  shift
+  say "Environment '$env': deployments only from $*"
+  if [ "$DRY_RUN" != true ]; then
+    state=$(gh api --paginate "repos/$REPO/environments" --jq ".environments[] | select(.name == \"$env\")
+      | if .deployment_branch_policy.custom_branch_policies == true then \"custom\"
+        elif ([.protection_rules[]? | select(.type != \"branch_policy\")] | length) > 0 then \"protected\"
+        else \"open\" end")
+  fi
+  case "$state" in
+    custom) ;;
+    protected)
+      # A PUT would drop the reviewers or the wait timer.
+      echo "environment $env has protection rules; set its deployment branches to 'Selected branches', then run this again" >&2
+      exit 1
+      ;;
+    *)
+      api PUT "repos/$REPO/environments/$env" \
+        '{ "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }'
+      ;;
+  esac
+  if [ "$DRY_RUN" != true ]; then
+    admitted=$(gh api --paginate "repos/$REPO/environments/$env/deployment-branch-policies" \
+      --jq '.branch_policies[] | select(.type != "tag") | .name')
+  fi
+  for branch in "$@"; do
+    if ! grep -qxF -- "$branch" <<<"$admitted"; then
+      api POST "repos/$REPO/environments/$env/deployment-branch-policies" \
+        "{ \"name\": \"$branch\", \"type\": \"branch\" }"
+    fi
+  done
+  while IFS= read -r branch; do
+    if [ -n "$branch" ] && ! grep -qxF -- "$branch" < <(printf '%s\n' "$@"); then
+      warn "environment $env also admits '$branch'; remove it unless you added it on purpose"
+    fi
+  done <<<"$admitted"
+}
+
+release_tag_rulesets() {
+  local id body
+  say "Ruleset 'release-tag-creation': only the release App creates a v* tag"
+  body=$(ref_ruleset release-tag-creation tag 'refs/tags/v*' '{ "type": "creation" }' \
+    "{ \"actor_id\": $RELEASE_APP_ID, \"actor_type\": \"Integration\", \"bypass_mode\": \"always\" }")
+  id=$(ruleset_id release-tag-creation tag)
+  if [ -n "$id" ]; then
+    api PUT "repos/$REPO/rulesets/$id" "$body"
+  else
+    api POST "repos/$REPO/rulesets" "$body"
+  fi
+
+  say "Ruleset 'release-tag-immutable': nobody moves or deletes a v* tag"
+  # Never updated once it exists: an edit changes updated_at, which the pin records.
+  if [ -n "$(ruleset_id release-tag-immutable tag)" ]; then
+    note "already exists"
+  else
+    api POST "repos/$REPO/rulesets" "$(ref_ruleset release-tag-immutable tag 'refs/tags/v*' \
+      '{ "type": "update" }, { "type": "deletion" }, { "type": "non_fast_forward" }' '')"
+  fi
+
+  say "Pin the immutable ruleset in .github/release-tag-rulesets.json"
+  if [ "$DRY_RUN" = true ]; then
+    note "would write .github/release-tag-rulesets.json"
+    return 0
+  fi
+  local pins file
+  file="$(cd "$(dirname "$0")/.." && pwd)/.github/release-tag-rulesets.json"
+  # bypass_actors is visible to a repository admin only, so this check is the
+  # admin's; the tag job trusts the pin.
+  id=$(ruleset_id release-tag-immutable tag)
+  pins=$(gh api "repos/$REPO/rulesets/$id" --jq "
+    if .enforcement == \"active\" and .bypass_actors == [] and .conditions.ref_name.exclude == []
+      and (.conditions.ref_name.include | contains([\"refs/tags/v*\"]))
+      and ([.rules[].type] | contains([\"update\", \"deletion\", \"non_fast_forward\"]))
+    then {repo: \"$REPO\", rulesets: {(.id | tostring): {name, updated_at}}}
+    else error(\"release-tag-immutable is not active on v* with no bypass actor and all three rules\") end")
+  if [ -f "$file" ] && [ "$(cat "$file")" = "$pins" ]; then
+    note "unchanged"
+  else
+    printf '%s\n' "$pins" >"$file"
+    note "written: commit it through a reviewed pull request before the first release"
+  fi
+}
+
+release_flow() {
+  if [ "$RULESETS" != true ]; then
+    say "cargo-dist release setup: skipped"
+    note "no rulesets, so release-verify/v* cannot be protected: do not release from this repository"
+    return 0
+  fi
+  if [ "$DRY_RUN" = true ]; then RELEASE_APP_ID=${RELEASE_APP_ID:-APP_ID}; fi
+  if [ "$DRY_RUN" != true ] && ! [[ "$RELEASE_APP_ID" =~ ^[0-9]+$ ]]; then
+    echo "the cargo-dist release setup needs the release App's numeric id; nothing of it was changed." >&2
+    echo "  env RELEASE_APP_ID=\$(gh api apps/APP-SLUG --jq .id) bash scripts/setup-repo.sh" >&2
+    exit 1
+  fi
+  local default_branch=main
+  if [ "$DRY_RUN" != true ]; then default_branch=$(gh api "repos/$REPO" --jq .default_branch); fi
+  release_branch_ruleset
+  release_environment release 'release-verify/v*'
+  # release-dispatch.yml runs in release-app on the default branch.
+  release_environment release-app 'release-verify/v*' "$default_branch"
+  release_tag_rulesets
+
+  say "Release secrets: set them on the environments (a called workflow sees no other secret)"
+  note "gh secret set MINISIGN_SECRET_KEY --env release --repo $REPO   # MINISIGN_PASSWORD too for an encrypted key"
+  note "gh variable set RELEASE_APP_CLIENT_ID --env release-app --repo $REPO"
+  note "gh secret set RELEASE_APP_PRIVATE_KEY --env release-app --repo $REPO"
+  note "commit the minisign public key as keys/release.pub"
+}
+{%- endraw %}
+{%- endif %}
+{%- raw %}
 
 preflight
 merge_settings
@@ -347,5 +530,10 @@ repo_level_secrets
 renovate
 pages
 cla
+{%- endraw %}
+{%- if ctx.rust_bin %}
+release_flow
+{%- endif %}
+{%- raw %}
 if [ "$DRY_RUN" = true ]; then say "Dry run done: nothing changed"; else say "Done"; fi
 {%- endraw %}

@@ -7,6 +7,9 @@ rust-version = "1.100"
 description = {{ ctx.q(project_description) }}
 license = "{{ license }}"
 repository = "https://github.com/{{ github_owner }}/{{ project_name }}"
+{%- if ctx.rust_bin %}
+homepage = "https://github.com/{{ github_owner }}/{{ project_name }}"
+{%- endif %}
 publish = false
 # What a published package ships: this allowlist, never the whole repository. It
 # takes effect once you publish (remove `publish = false`). Add /build.rs,
@@ -38,6 +41,17 @@ debug = "line-tables-only"
 # Dependencies carry no debug info at all: smaller binaries and faster links.
 [profile.dev.package."*"]
 debug = false
+{%- if ctx.rust_bin %}
+
+# dist skips a crate with publish = false unless it says dist = true.
+[package.metadata.dist]
+dist = true
+
+# The profile `dist build` uses.
+[profile.dist]
+inherits = "release"
+lto = "thin"
+{%- endif %}
 
 [lints.rust]
 unsafe_code = "forbid"

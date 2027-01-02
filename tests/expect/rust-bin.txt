@@ -1,0 +1,22 @@
+# Line forms: rust.txt. A Rust binary released with cargo-dist (rust_binary).
++gh api --method POST repos/example-org/demo-bin/rulesets
++gh api --method PUT repos/example-org/demo-bin/environments/release
++gh api --method PUT repos/example-org/demo-bin/environments/release-app
++gh api --method POST repos/example-org/demo-bin/environments/release/deployment-branch-policies
+desc:Rust command-line tool
+file+Cargo.lock
+file+src/main.rs
+file+src/lib.rs
+file+dist-workspace.toml
+file+.github/workflows/release.yml
+file+.github/workflows/release-dispatch.yml
+file+.github/workflows/release-evidence.yml
+file+.github/workflows/release-publish.yml
+file+.github/workflows/release-after.yml
+file+.github/actionlint.yaml
+file+.github/zizmor.yml
+file+LICENSES/MIT.txt
+file-.github/release-assets
+file+.github/workflows/rc-gate.yml
+file+.github/workflows/heavy.yml
+# Runner routing: a public repository routes no job.

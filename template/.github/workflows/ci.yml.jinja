@@ -69,6 +69,7 @@
 {%- if docs_site %}{% set ns.planned = ns.planned + ['docs'] %}{% endif %}
 {%- if hygiene != 'off' %}{% set ns.routed = ns.routed + ['hygiene'] %}{% endif %}
 {%- if hygiene == 'gate' %}{% set ns.jobs = ns.jobs + ['hygiene'] %}{% endif %}
+{%- if ctx.rust_bin %}{% set ns.jobs = ns.jobs + ['dist-plan'] %}{% endif %}
 {%- set always_jobs = ns.jobs %}
 {#- Staged runs (the `stages` answer): the plan keys that run after the fast gate.
     The heavy tier is slow by rule. A repository adds its integration, sharded
@@ -241,6 +242,28 @@ jobs:
             'with_entries(.value = (if (.key | IN($slow[])) then "slow" else "fast" end))' <<<"$plan")
           echo "stages: $stages"
           echo "stages=$stages" >>"$GITHUB_OUTPUT"
+{%- endif %}
+
+{%- if ctx.rust_bin %}
+
+  # `dist generate --check` and `dist plan` with a digest-pinned dist: a stale
+  # release.yml or a config dist rejects fails here, not in the release.
+  # dist-version equals cargo-dist-version in dist-workspace.toml.
+  dist-plan:
+    if: {% raw %}${{ !cancelled() && github.event.pull_request.draft != true }}{% endraw %}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: {{ ctx.action('dist-plan') }}
+        with:
+          dist-version: 0.34.0
+          dist-sha256: 7fee44ff3ff71ed0064b32d4ec62fee6b58bd37c5887b12a86aedddc5af0c7b5
+          path: .
 {%- endif %}
 
   # prek on the changed files, then `task check` (project-wide checks).

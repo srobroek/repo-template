@@ -401,7 +401,14 @@ run `uv lock` and commit `uv.lock`: `copier update` cannot refresh it.
 
 ## Releases
 
+{% if ctx.rust_bin -%}
+- release-please opens the release PR. cargo-dist creates the tag and the
+  release after the merge: see [releasing.md](releasing.md), including the setup
+  the maintainer does first.
+- The heavy tier runs on the release PR, and `release/rc-gate` waits for it.
+{%- else -%}
 - release-please opens the release PR and creates the stable release.
+{%- endif %}
 {%- if require_rc %}
 - `require_rc` is on. `release.yml` runs on the tag of a release candidate,
   `vX.Y.Z-rc.N`, and never on a stable tag. Run the `release-please` workflow
@@ -410,7 +417,7 @@ run `uv lock` and commit `uv.lock`: `copier update` cannot refresh it.
   and stages the prerelease. It publishes when the heavy tier and the
   staged-release gate pass. `.github/release-assets/{{ project_name }}.txt`
   lists the assets.
-{%- else %}
+{%- elif not ctx.rust_bin %}
 - `require_rc` is off. The heavy tier runs on the release PR, and
   `release/rc-gate` waits for it.
 {%- endif %}
@@ -455,6 +462,9 @@ Before you rely on the setting, `enabled` or `enforced_by_owner` must be
     the assets and publishes. Or run `gh release upload` and
     `gh release edit TAG --draft=false` yourself. With the flags set and
     neither in place, the stable release stays unpublished.
+{%- elif ctx.rust_bin %}
+  - `release.yml` (cargo-dist) creates the release with every asset and
+    signature. Leave `skip-github-release` set in `release-please-config.json`.
 {%- else %}
   - No job uploads assets to a release: release-please creates and publishes
     it. For a release without assets, leave `draft` and `force-tag-creation`

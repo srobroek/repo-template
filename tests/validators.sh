@@ -44,6 +44,13 @@ refuses "release candidates in a private repository" \
   --data visibility=private --data require_rc=true
 render --data visibility=private --data require_rc=false || fail "a private render without release candidates failed"
 
+# rust_binary: a public organization repository without release candidates only.
+bin=(--data 'languages=["rust"]' --data rust_binary=true --data github_owner=example-org --data owner_type=organization)
+render "${bin[@]}" || fail "a public organization Rust binary render failed"
+refuses "a Rust binary release in a user-owned repository" "${bin[@]}" --data owner_type=user
+refuses "a Rust binary release in a private repository" "${bin[@]}" --data visibility=private
+refuses "a Rust binary release with release candidates" "${bin[@]}" --data require_rc=true
+
 render --data project_name=range --data 'languages=["go"]' || fail "the Go render failed"
 grep -qx 'package rangepkg' "$scratch/r$n/greeting.go" || fail "a Go keyword became the package name"
 

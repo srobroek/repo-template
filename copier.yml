@@ -223,6 +223,24 @@ require_rc:
     Release candidates need a public repository.
     {% endif %}
 
+rust_binary:
+  type: bool
+  help: >-
+    Does the Rust crate ship a command-line binary, released with cargo-dist?
+    release.yml is then dist's generated workflow. Needs a public organization
+    repository (the release needs a merge queue run) and require_rc off
+  when: "{{ 'rust' in languages }}"
+  default: false
+  validator: >-
+    {% if rust_binary and (visibility != 'public' or owner_type != 'organization') %}
+    A cargo-dist binary release needs a public organization repository: the
+    release trusts the merge queue's CI run, and user-owned and private
+    repositories have no merge queue.
+    {% elif rust_binary and require_rc %}
+    A cargo-dist binary release replaces the release-candidate flow: set
+    require_rc to false.
+    {% endif %}
+
 beads:
   type: str
   help: Beads ledger
@@ -253,12 +271,12 @@ speckit_integration:
 ciwf_sha:
   type: str
   when: false
-  default: f1a83732a5cf5fa5349ee0bcdf66a12e9eab0215
+  default: 3a824314def9799e7e9aced630590e0cea259900
 
 ciwf_version:
   type: str
   when: false
-  default: v3.8.1
+  default: v3.16.0
 
 _tasks:
   # A list runs without a shell, so no answer is parsed as shell syntax.

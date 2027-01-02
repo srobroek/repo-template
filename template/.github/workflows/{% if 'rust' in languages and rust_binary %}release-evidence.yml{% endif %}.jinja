@@ -1,0 +1,25 @@
+{% import "includes/ctx.jinja" as ctx with context -%}
+{{ ctx.header }}
+---
+# release.yml's local-artifacts job. The release runs no tests: this job passes
+# only when a first-attempt merge_group run of ci.yml succeeded at the release
+# commit.
+name: release-evidence
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  evidence:
+    permissions:
+      actions: read
+    uses: {{ ctx.uses('cargo-dist-evidence') }}
+    with:
+      plan: {% raw %}${{ inputs.plan }}{% endraw %}
+      workflow: ci.yml
