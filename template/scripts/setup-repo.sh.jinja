@@ -365,17 +365,30 @@ ruleset_id() {
   printf '%s' "${ids%%$'\n'*}"
 }
 
-# release_pr_app_id: the numeric id of the release-PR App, from the bot login that
-# release-please.yml uses; nothing when no variable names it.
-release_pr_app_id() {
-  local scope login=""
+# workflow_variable NAME: the value that vars.NAME has in a workflow of this
+# repository: the repository variable, else the organization's. Nothing when unset.
+workflow_variable() {
+  local scope found=""
   for scope in variables organization-variables; do
-    login=$(gh api --paginate "repos/$REPO/actions/$scope" \
-      --jq '.variables[] | select(.name == "RELEASE_APP_BOT_LOGIN") | .value') || return 1
-    if [ -n "$login" ]; then break; fi
+    found=$(gh api --paginate "repos/$REPO/actions/$scope" \
+      --jq ".variables[] | select(.name == \"$1\") | \"=\" + .value") || return 1
+    if [ -n "$found" ]; then break; fi
   done
-  [[ "$login" =~ ^[A-Za-z0-9-]+\[bot\]$ ]] || return 0
-  gh api "apps/${login%\[bot\]}" --jq .id
+  printf '%s' "${found#=}"
+}
+
+# release_pr_app_id: the numeric id of the release-PR App. release-please.yml
+# mints its token from RELEASE_APP_CLIENT_ID; RELEASE_APP_BOT_LOGIN only signs the
+# commits, but it is the one route to the App's id. So the login's App must have
+# that client id: nothing when a variable is missing or the two disagree.
+release_pr_app_id() {
+  local login client_id app
+  login=$(workflow_variable RELEASE_APP_BOT_LOGIN) || return 1
+  client_id=$(workflow_variable RELEASE_APP_CLIENT_ID) || return 1
+  [[ "$login" =~ ^[A-Za-z0-9-]+\[bot\]$ ]] && [ -n "$client_id" ] || return 0
+  app=$(gh api "apps/${login%\[bot\]}" --jq '"\(.id) \(.client_id)"') || return 1
+  [ "${app#* }" = "$client_id" ] || return 0
+  printf '%s' "${app%% *}"
 }
 
 # ref_ruleset NAME TARGET REF RULES BYPASS: one ruleset body.
@@ -552,7 +565,8 @@ release_flow() {
     pr_app=$(release_pr_app_id)
     if ! [[ "$pr_app" =~ ^[0-9]+$ ]]; then
       echo "cannot tell which App opens release pull requests; nothing of the release setup was changed." >&2
-      echo "Set the RELEASE_APP_BOT_LOGIN variable (organization or repository), then run this again." >&2
+      echo "Set the variables RELEASE_APP_CLIENT_ID and RELEASE_APP_BOT_LOGIN (repository, else organization)" >&2
+      echo "to the client id and bot login of that one App, then run this again." >&2
       exit 1
     fi
     if [ "$RELEASE_ENV_APP_ID" = "$pr_app" ]; then

@@ -14,8 +14,10 @@
 #
 # A release ruleset or environment body that differs from the security settings
 # below is refused; $GH_ENV_APP_ID (default 123456) is the one bypass actor. The
-# release-PR App is release-pr-bot[bot], id 999, named by the organization
-# variable RELEASE_APP_BOT_LOGIN ($GH_PR_BOT_LOGIN overrides it, empty: none).
+# App release-pr-bot has id 999 and client id Iv-release-pr. The organization
+# variables RELEASE_APP_BOT_LOGIN and RELEASE_APP_CLIENT_ID name it
+# ($GH_PR_BOT_LOGIN and $GH_PR_CLIENT_ID override them, empty: none); the
+# repository variable RELEASE_APP_CLIENT_ID exists when $GH_REPO_CLIENT_ID is set.
 #
 # Failures: $GH_FAIL_RULESET_LOOKUP (a ruleset name) and $GH_FAIL_ENV_LOOKUP
 # fail those reads, $GH_INACTIVE_RULES reports no rule on release-verify/, and
@@ -42,14 +44,15 @@ if [ "${1:-} ${2:-}" = "pr edit" ]; then
     shift 2
   done
   printf 'PR-EDIT %s\n' "$number" >>"$GH_LOG"
-  # gh resolves a label to its id: a label the repository lacks fails the edit.
-  grep -qxF -- "$add" "$state/labels" || {
+  # gh resolves a label to its id, ignoring case: a label the repository lacks
+  # fails the edit.
+  found=$(grep -m 1 -ixF -- "$add" "$state/labels") || {
     echo "gh stub: '$add' not found" >&2
     exit 1
   }
   {
-    grep -vxF -e "$remove" -e "$add" "$state/pr-labels" || true
-    printf '%s\n' "$add"
+    grep -vixF -e "$remove" -e "$add" "$state/pr-labels" || true
+    printf '%s\n' "$found"
   } >"$state/pr-labels.new"
   mv "$state/pr-labels.new" "$state/pr-labels"
   exit 0
@@ -197,12 +200,16 @@ case "$method $path" in
     ;;
   "GET repos/"*/labels) reply "$(names "$state/labels")" ;;
   "POST repos/"*/labels) jq -r .name <<<"$body" >>"$state/labels" ;;
-  "GET repos/"*/actions/variables) reply '{"variables": []}' ;;
-  "GET repos/"*/actions/organization-variables)
-    reply "$(jq -n --arg login "${GH_PR_BOT_LOGIN-release-pr-bot[bot]}" \
-      '{variables: (if $login == "" then [] else [{name: "RELEASE_APP_BOT_LOGIN", value: $login}] end)}')"
+  "GET repos/"*/actions/variables)
+    reply "$(jq -n --arg client "${GH_REPO_CLIENT_ID:-}" \
+      '{variables: (if $client == "" then [] else [{name: "RELEASE_APP_CLIENT_ID", value: $client}] end)}')"
     ;;
-  "GET apps/release-pr-bot") reply '{"id": 999}' ;;
+  "GET repos/"*/actions/organization-variables)
+    reply "$(jq -n --arg login "${GH_PR_BOT_LOGIN-release-pr-bot[bot]}" --arg client "${GH_PR_CLIENT_ID-Iv-release-pr}" \
+      '{variables: ([{name: "RELEASE_APP_BOT_LOGIN", value: $login}, {name: "RELEASE_APP_CLIENT_ID", value: $client}]
+        | map(select(.value != "")))}')"
+    ;;
+  "GET apps/release-pr-bot") reply '{"id": 999, "client_id": "Iv-release-pr"}' ;;
   "GET repos/"*/commits/*/pulls)
     reply "$(names "$state/pr-labels" |
       jq '[{number: 7, merged_at: "2027-01-01T00:00:00Z", merge_commit_sha: "abc", labels: .}]')"

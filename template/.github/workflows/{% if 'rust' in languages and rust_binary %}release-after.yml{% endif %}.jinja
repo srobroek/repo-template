@@ -30,11 +30,13 @@ jobs:
         run: |
           set -euo pipefail
           # "<number> <still pending?>" of the one merged release PR, relabelled or not.
+          # GitHub label names ignore case.
           found="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '[.[]
+            | .labels = [.labels[].name | ascii_downcase]
             | select(.merged_at != null and .merge_commit_sha == env.SHA
-              and any(.labels[]; .name == "autorelease: pending" or .name == "autorelease: tagged"))]
+              and any(.labels[]; . == "autorelease: pending" or . == "autorelease: tagged"))]
             | if length == 1 then .[0] else error("not one release PR") end
-            | "\(.number) \(any(.labels[]; .name == "autorelease: pending"))"')"
+            | "\(.number) \(any(.labels[]; . == "autorelease: pending"))"')"
           read -r pr pending <<<"$found"
           if [ "$pending" = false ]; then
             echo "PR #$pr is already labelled autorelease: tagged"

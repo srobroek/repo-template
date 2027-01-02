@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 # The cargo-dist release settings of a rust_binary render: scripts/setup-repo.sh
 # and the two scripts of release-after.yml, against the stub gh. Every case runs;
-# the exit code is 1 when any of them failed.
+# the exit code is 1 when any of them failed. The render is only read: the cases
+# run on a scratch copy of those two files, so its pin file stays as it is.
 #
 # Usage: tests/release_setup.sh <rendered repository>
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-cd "${1:?usage: tests/release_setup.sh <rendered repository>}"
+render=${1:?usage: tests/release_setup.sh <rendered repository>}
 scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"; rm -f .github/release-tag-rulesets.json' EXIT
+trap 'rm -rf "$scratch"' EXIT
+for file in scripts/setup-repo.sh .github/workflows/release-after.yml; do
+  mkdir -p "$(dirname "$scratch/render/$file")"
+  cp "$render/$file" "$scratch/render/$file"
+done
+cd "$scratch/render"
 mkdir "$scratch/bin"
 ln -s "$root/tests/gh-stub.sh" "$scratch/bin/gh"
 printf '#!/bin/sh\nexit 1\n' >"$scratch/bin/fnox"
@@ -82,6 +88,25 @@ no_release_change
 new_case release-pr-app-unknown
 if setup GH_PR_BOT_LOGIN=; then bad "went on without knowing the release-PR App"; fi
 no_release_change
+# release-please mints its token from RELEASE_APP_CLIENT_ID; the bot login only
+# signs its commits. Here the login names App B (release-pr-bot) and the client id
+# is App A's, which RELEASE_ENV_APP_ID names too.
+no_release_ruleset() {
+  if grep -q "rulesets release-" "$state/calls"; then bad "a release ruleset was written"; fi
+}
+new_case login-of-another-app
+if setup GH_PR_CLIENT_ID=Iv-env-app; then bad "trusted the bot login of an App that does not have the release client id"; fi
+no_release_ruleset
+no_release_change
+new_case no-release-client-id
+if setup GH_PR_CLIENT_ID=; then bad "went on without RELEASE_APP_CLIENT_ID"; fi
+no_release_ruleset
+new_case repository-client-id-mismatch
+if setup GH_REPO_CLIENT_ID=Iv-env-app; then bad "the repository variable, which the workflow reads first, was ignored"; fi
+no_release_ruleset
+new_case repository-client-id-match
+setup GH_PR_CLIENT_ID=Iv-other GH_REPO_CLIENT_ID=Iv-release-pr ||
+  bad "the repository variable did not override the organization's: $(tail -n 3 "$out")"
 new_case no-environment-app-id
 if setup RELEASE_ENV_APP_ID=; then bad "set up the release without RELEASE_ENV_APP_ID"; fi
 no_release_change
@@ -123,6 +148,12 @@ new_case relabel-rerun
 echo 'autorelease: tagged' >"$state/labels"
 echo 'autorelease: pending' >"$state/pr-labels"
 relabel_twice
+new_case relabel-label-case
+echo 'Autorelease: Tagged' >"$state/labels"
+echo 'Autorelease: Pending' >"$state/pr-labels"
+tagged || bad "a pending label in another case was not relabelled: $(tail -n 2 "$out")"
+[ "$(cat "$state/pr-labels")" = 'Autorelease: Tagged' ] || bad "the PR has: $(tr '\n' ',' <"$state/pr-labels")"
+tagged || bad "a tagged label in another case failed the rerun: $(tail -n 2 "$out")"
 new_case relabel-unreleased-pr
 if tagged; then bad "relabelled a PR with neither autorelease label"; fi
 

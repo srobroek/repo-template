@@ -13,7 +13,7 @@ Do this once, before the first release.
 1. Create a second GitHub App for releasing, separate from the release-PR App
    that `release-please.yml` uses. Give it Contents: write, install it on this
    repository only, and look up its numeric id: `gh api apps/APP-SLUG --jq .id`.
-   Store its private key in the `release-app` environment and nowhere else.
+   Generate no private key yet: step 3 does that.
 
    Why a second App: the release-PR App's key is an organization secret, which a
    workflow on any branch can read. Copying it into an environment adds a copy
@@ -25,8 +25,9 @@ Do this once, before the first release.
    env RELEASE_ENV_APP_ID=123456 bash scripts/setup-repo.sh
    ```
 
-   It refuses the id of the release-PR App, which it reads from the
-   `RELEASE_APP_BOT_LOGIN` variable.
+   It refuses the id of the release-PR App. It finds that App through the
+   `RELEASE_APP_BOT_LOGIN` variable, and stops unless the App's client id is
+   `RELEASE_APP_CLIENT_ID`.
 
    It does these steps in this order, and you can run it again:
 
@@ -48,8 +49,11 @@ Do this once, before the first release.
    Never create the environments before the branch ruleset. Without it, anyone
    with write access could push a `release-verify/v*` branch with edited
    workflows and run them with the signing key.
-3. Set the release secrets on the environments. `RELEASE_APP_CLIENT_ID` and
-   `RELEASE_APP_PRIVATE_KEY` on `release-app` are the second App's, although the
+3. Only after the script has ended with `Done`: generate the second App's private
+   key and set the release secrets on the environments. Before that, no policy is
+   checked, and another branch or tag could read them. Store the App's key in the
+   `release-app` environment and nowhere else. `RELEASE_APP_CLIENT_ID` and
+   `RELEASE_APP_PRIVATE_KEY` there are the second App's, although the
    organization uses the same names for the release-PR App:
 
    ```sh
