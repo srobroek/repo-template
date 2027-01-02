@@ -10,33 +10,47 @@ it. Change `dist-workspace.toml`, run `dist generate` and commit the result.
 
 Do this once, before the first release.
 
-1. Install the release App on the repository with Contents: write, and look up
-   its numeric id: `gh api apps/APP-SLUG --jq .id`.
-2. Run the settings script with that id, as a repository admin:
+1. Create a second GitHub App for releasing, separate from the release-PR App
+   that `release-please.yml` uses. Give it Contents: write, install it on this
+   repository only, and look up its numeric id: `gh api apps/APP-SLUG --jq .id`.
+   Store its private key in the `release-app` environment and nowhere else.
+
+   Why a second App: the release-PR App's key is an organization secret, which a
+   workflow on any branch can read. Copying it into an environment adds a copy
+   and narrows nothing. As the rulesets' bypass actor, that App would let anyone
+   with write access create the release branch or tag.
+2. Run the settings script with the second App's id, as a repository admin:
 
    ```sh
-   env RELEASE_APP_ID=123456 bash scripts/setup-repo.sh
+   env RELEASE_ENV_APP_ID=123456 bash scripts/setup-repo.sh
    ```
+
+   It refuses the id of the release-PR App, which it reads from the
+   `RELEASE_APP_BOT_LOGIN` variable.
 
    It does these steps in this order, and you can run it again:
 
-   1. Creates the `release-verify` branch ruleset: only the release App creates,
+   1. Creates the `release-verify` branch ruleset: only the second App creates,
       updates, deletes or force-pushes `release-verify/v*`.
    2. Stops unless the ruleset is active and no branch exists under
       `release-verify/`.
    3. Creates the `release` and `release-app` environments. `release` admits
       `release-verify/v*`, and `release-app` admits it and the default branch.
-   4. Creates the `release-tag-creation` ruleset (only the release App creates a
+      It stops when either admits any other branch or tag, and deletes nothing:
+      remove the policy yourself, then run it again.
+   4. Creates the `release-tag-creation` ruleset (only the second App creates a
       `v*` tag) and the `release-tag-immutable` ruleset (nobody moves or deletes
       one).
    5. Writes `.github/release-tag-rulesets.json`, the pin of the immutable
       ruleset.
+   6. Creates the label `autorelease: tagged`.
 
    Never create the environments before the branch ruleset. Without it, anyone
    with write access could push a `release-verify/v*` branch with edited
    workflows and run them with the signing key.
-3. Set the release secrets on the environments. The shared workflows read them
-   from there only, not from organization or repository secrets:
+3. Set the release secrets on the environments. `RELEASE_APP_CLIENT_ID` and
+   `RELEASE_APP_PRIVATE_KEY` on `release-app` are the second App's, although the
+   organization uses the same names for the release-PR App:
 
    ```sh
    gh secret set MINISIGN_SECRET_KEY --env release --repo {{ ctx.repo }}
@@ -60,13 +74,19 @@ Do this once, before the first release.
 3. `release.yml` runs no tests. `release-evidence.yml` passes only when a
    first-attempt `merge_group` run of `ci.yml` succeeded at that commit.
 4. `release-publish.yml` signs every asset with minisign, then creates the tag
-   with the release App.
+   with the second App.
 5. dist creates the GitHub release with every asset and signature.
 6. `release-after.yml` relabels the release PR `autorelease: tagged` and deletes
    the branch.
 
 A release that fails before `announce` keeps its branch; rerun the run. To
-release another commit as that version, delete the branch with the App first.
+release another commit as that version, delete the branch with the second App
+first.
+
+`scripts/setup-repo.sh` stops while a `release-verify/*` branch exists. Let the
+release finish, or rerun it. Delete a ref yourself only once you have verified it
+is stale, with a token of the second App, while the `release-verify` ruleset
+stays active.
 
 ## Checks and limits
 

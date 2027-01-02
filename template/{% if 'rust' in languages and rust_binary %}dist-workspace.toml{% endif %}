@@ -18,7 +18,7 @@ github-release = "announce"
 # The release tests nothing: this job proves that CI passed on the exact commit. No plan-jobs: host
 # ignores a failed plan job, and it would skip this one.
 local-artifacts-jobs = ["./release-evidence"]
-# One publish job, in order: sign, then create the tag with the release App.
+# One publish job, in order: sign, then create the tag with the release-app environment's App.
 publish-jobs = ["./release-publish"]
 # Without this, dist skips publish jobs for a prerelease and announces it unsigned.
 publish-prereleases = true

@@ -3,8 +3,8 @@
 ---
 # release.yml's post-announce job. `tagged` relabels the released PR, so that
 # release-please opens the next one. `cleanup` deletes release-verify/vX.Y.Z with
-# the release App, the one actor the branch ruleset lets through. Two jobs, so a
-# failed relabel still deletes the branch.
+# the release-app environment's App, the one actor the branch ruleset lets
+# through. Two jobs, so a failed relabel still deletes the branch.
 name: release-after
 
 on:
@@ -29,10 +29,17 @@ jobs:
           SHA: {% raw %}${{ github.sha }}{% endraw %}
         run: |
           set -euo pipefail
-          pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '[.[]
+          # "<number> <still pending?>" of the one merged release PR, relabelled or not.
+          found="$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '[.[]
             | select(.merged_at != null and .merge_commit_sha == env.SHA
-              and any(.labels[]; .name == "autorelease: pending")) | .number]
-            | if length == 1 then .[0] else error("not one release PR") end')"
+              and any(.labels[]; .name == "autorelease: pending" or .name == "autorelease: tagged"))]
+            | if length == 1 then .[0] else error("not one release PR") end
+            | "\(.number) \(any(.labels[]; .name == "autorelease: pending"))"')"
+          read -r pr pending <<<"$found"
+          if [ "$pending" = false ]; then
+            echo "PR #$pr is already labelled autorelease: tagged"
+            exit 0
+          fi
           gh pr edit "$pr" --repo "$GITHUB_REPOSITORY" \
             --remove-label 'autorelease: pending' --add-label 'autorelease: tagged'
 
@@ -71,6 +78,10 @@ jobs:
           fi
           [ "$at" = "$RELEASE_SHA" ] || fail "$branch points at $at, not at the released commit $RELEASE_SHA"
           if ! out=$(gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" 2>&1); then
-            grep -qE 'HTTP (404|422)' <<<"$out" || fail "cannot delete $branch: $out"
+            # A 404 or a 422 can also be a refused delete: only a reread shows whether the branch is gone.
+            refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$branch") || fail "cannot delete $branch: $out"
+            left=$(jq -r --arg ref "refs/heads/$branch" '.[] | select(.ref == $ref) | .ref' <<<"$refs") ||
+              fail "cannot read $branch"
+            [ -z "$left" ] || fail "cannot delete $branch: $out"
             echo "$branch is already deleted"
           fi

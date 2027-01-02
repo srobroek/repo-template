@@ -1,19 +1,60 @@
 #!/usr/bin/env bash
-# A stand-in for gh in the settings-script test. It logs each call to
-# $GH_LOG as "<method> <path>", refuses the auto-merge PATCH as a GitHub Free
-# private repository does and reports no Pages site. Immutable releases
+# A stand-in for gh in the settings-script and release-after tests. It logs each
+# call to $GH_LOG as "<method> <path>", refuses the auto-merge PATCH as a GitHub
+# Free private repository does and reports no Pages site. Immutable releases
 # read from the JSON in $GH_IMMUTABLE_JSON (default: both fields false) with
 # the caller's --jq filter, and the PUT is refused when $GH_IMMUTABLE_REFUSE
 # is set.
 #
-# Rulesets, environments and deployment branch policies are kept in the
-# directory $GH_STATE (default: $GH_LOG.state), so a rerun with the same
-# directory sees what the first run created. The main
-# ruleset gets id 42, any other 101 and up. $GH_RELEASE_REFS is the branch list
-# under release-verify/ (default: none). $GH_STATE/calls logs each POST and PUT
-# with the ruleset name.
+# The directory $GH_STATE (default: $GH_LOG.state) keeps what a rerun sees:
+# rulesets (the main ruleset gets id 42, any other 101 and up), environments,
+# policies ("env type name" lines), labels (the repository's), pr-labels (of the
+# release PR, number 7, merge commit abc) and refs ("ref sha" lines). $GH_STATE/calls
+# logs each POST and PUT with the ruleset name.
+#
+# A release ruleset or environment body that differs from the security settings
+# below is refused; $GH_ENV_APP_ID (default 123456) is the one bypass actor. The
+# release-PR App is release-pr-bot[bot], id 999, named by the organization
+# variable RELEASE_APP_BOT_LOGIN ($GH_PR_BOT_LOGIN overrides it, empty: none).
+#
+# Failures: $GH_FAIL_RULESET_LOOKUP (a ruleset name) and $GH_FAIL_ENV_LOOKUP
+# fail those reads, $GH_INACTIVE_RULES reports no rule on release-verify/, and
+# $GH_DELETE_422 (kept | gone) answers a ref DELETE with HTTP 422.
 set -euo pipefail
 [ "${1:-}" = auth ] && exit 0
+state=${GH_STATE:-${GH_LOG:?}.state}
+mkdir -p "$state"
+touch "$state/environments" "$state/policies" "$state/labels" "$state/pr-labels" "$state/refs"
+[ -f "$state/rulesets" ] || echo '[]' >"$state/rulesets"
+
+# names FILE: the lines of FILE as [{name}].
+names() { jq -R '{name: .}' "$1" | jq -s .; }
+
+if [ "${1:-} ${2:-}" = "pr edit" ]; then
+  number=$3
+  shift 3
+  remove="" add=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --remove-label) remove=$2 ;;
+      --add-label) add=$2 ;;
+    esac
+    shift 2
+  done
+  printf 'PR-EDIT %s\n' "$number" >>"$GH_LOG"
+  # gh resolves a label to its id: a label the repository lacks fails the edit.
+  grep -qxF -- "$add" "$state/labels" || {
+    echo "gh stub: '$add' not found" >&2
+    exit 1
+  }
+  {
+    grep -vxF -e "$remove" -e "$add" "$state/pr-labels" || true
+    printf '%s\n' "$add"
+  } >"$state/pr-labels.new"
+  mv "$state/pr-labels.new" "$state/pr-labels"
+  exit 0
+fi
+
 [ "${1:-}" = api ] || {
   echo "gh stub: unexpected: $*" >&2
   exit 2
@@ -22,7 +63,7 @@ shift
 method=GET path="" input=false filter=.
 while [ $# -gt 0 ]; do
   case "$1" in
-    --method)
+    --method | -X)
       method=$2
       shift
       ;;
@@ -40,68 +81,50 @@ done
 body=""
 if [ "$input" = true ]; then body=$(cat); fi
 printf '%s %s\n' "$method" "$path" >>"${GH_LOG:?}"
-state=${GH_STATE:-$GH_LOG.state}
-mkdir -p "$state"
-[ -f "$state/rulesets" ] || echo '[]' >"$state/rulesets"
+
+# reply JSON: JSON through the caller's --jq filter.
+reply() { jq -r "$filter" <<<"$1"; }
+
+# secure_ruleset: the body holds exactly the protection the release relies on.
+secure_ruleset() {
+  jq -e --argjson app "${GH_ENV_APP_ID:-123456}" '
+    [{actor_id: $app, actor_type: "Integration", bypass_mode: "always"}] as $app_only
+    | def holds($target; $ref; $rules; $bypass):
+        .target == $target and .enforcement == "active"
+        and .conditions == {ref_name: {include: [$ref], exclude: []}}
+        and ([.rules[].type] | sort) == $rules and .bypass_actors == $bypass;
+      if .name == "release-verify" then
+        holds("branch"; "refs/heads/release-verify/v*"; ["creation", "deletion", "non_fast_forward", "update"]; $app_only)
+      elif .name == "release-tag-creation" then holds("tag"; "refs/tags/v*"; ["creation"]; $app_only)
+      elif .name == "release-tag-immutable" then
+        holds("tag"; "refs/tags/v*"; ["deletion", "non_fast_forward", "update"]; [])
+      else .name == "main" end' <<<"$body" >/dev/null
+}
+
 case "$method" in
   POST | PUT)
     name=$(jq -r '.name // empty' <<<"${body:-null}" 2>/dev/null || true)
+    case "$path" in
+      */rulesets | */rulesets/*)
+        secure_ruleset || {
+          echo "gh stub: refused the security payload of ruleset $name" >&2
+          exit 1
+        }
+        ;;
+      */environments/release | */environments/release-app)
+        jq -e '. == {deployment_branch_policy: {protected_branches: false, custom_branch_policies: true}}' <<<"$body" >/dev/null || {
+          echo "gh stub: refused the security payload of $path" >&2
+          exit 1
+        }
+        ;;
+    esac
     case "$path" in
       */rulesets) printf '%s %s %s\n' "$method" "$path" "$name" >>"$state/calls" ;;
       *) printf '%s %s\n' "$method" "$path" >>"$state/calls" ;;
     esac
     ;;
 esac
-case "$method $path" in
-  "POST repos/"*/rulesets)
-    jq --argjson new "$body" '. + [$new + {id: (if $new.name == "main" then 42 else 101 + length - ([.[] | select(.name == "main")] | length) end),
-        source_type: "Repository", updated_at: "2027-01-01T00:00:00Z"}]' "$state/rulesets" >"$state/rulesets.new"
-    mv "$state/rulesets.new" "$state/rulesets"
-    exit 0
-    ;;
-  "GET repos/"*/rulesets/[0-9]*)
-    jq --argjson id "${path##*/}" '.[] | select(.id == $id)' "$state/rulesets" | jq -c "$filter"
-    exit 0
-    ;;
-  "GET repos/"*/rulesets\?*)
-    jq -r "$filter" "$state/rulesets"
-    exit 0
-    ;;
-  "GET repos/"*/rules/branches/*)
-    jq '[.[] | select(.name == "release-verify") | .rules[]]' "$state/rulesets" | jq -r "$filter"
-    exit 0
-    ;;
-  "GET repos/"*/git/matching-refs/*)
-    printf '%s' "${GH_RELEASE_REFS:-}"
-    exit 0
-    ;;
-  "GET repos/"*/environments)
-    touch "$state/environments"
-    jq -R '{name: ., deployment_branch_policy: {custom_branch_policies: true}, protection_rules: []}' \
-      "$state/environments" | jq -s '{environments: .}' | jq -r "$filter"
-    exit 0
-    ;;
-  "PUT repos/"*/environments/*)
-    echo "${path##*/}" >>"$state/environments"
-    exit 0
-    ;;
-  "GET repos/"*/deployment-branch-policies)
-    env=${path%/deployment-branch-policies}
-    touch "$state/policies"
-    sed -n "s/^${env##*/} //p" "$state/policies" | jq -R '{name: ., type: "branch"}' |
-      jq -s '{branch_policies: .}' | jq -r "$filter"
-    exit 0
-    ;;
-  "POST repos/"*/deployment-branch-policies)
-    env=${path%/deployment-branch-policies}
-    printf '%s %s\n' "${env##*/}" "$(jq -r .name <<<"$body")" >>"$state/policies"
-    exit 0
-    ;;
-esac
-if [ "$method $filter" = "GET .default_branch" ]; then
-  echo main
-  exit 0
-fi
+
 case "$method $path" in
   "PATCH repos/"*)
     if [[ "$body" == *allow_auto_merge* ]]; then
@@ -112,7 +135,7 @@ case "$method $path" in
   "GET repos/"*/pages) exit 1 ;;
   "GET repos/"*/immutable-releases)
     default='{"enabled":false,"enforced_by_owner":false}'
-    jq -r "$filter" <<<"${GH_IMMUTABLE_JSON:-$default}"
+    reply "${GH_IMMUTABLE_JSON:-$default}"
     ;;
   "PUT repos/"*/immutable-releases)
     if [ -n "${GH_IMMUTABLE_REFUSE:-}" ]; then
@@ -120,5 +143,71 @@ case "$method $path" in
       exit 1
     fi
     ;;
-  "GET repos/"*) echo "${path#repos/}" ;;
+  "POST repos/"*/rulesets)
+    jq --argjson new "$body" '. + [$new + {id: (if $new.name == "main" then 42 else 101 + length - ([.[] | select(.name == "main")] | length) end),
+        source_type: "Repository", updated_at: "2027-01-01T00:00:00Z"}]' "$state/rulesets" >"$state/rulesets.new"
+    mv "$state/rulesets.new" "$state/rulesets"
+    ;;
+  "GET repos/"*/rulesets/[0-9]*)
+    jq --argjson id "${path##*/}" '.[] | select(.id == $id)' "$state/rulesets" | jq -c "$filter"
+    ;;
+  "GET repos/"*/rulesets\?*)
+    if [ -n "${GH_FAIL_RULESET_LOOKUP:-}" ] && [[ "$filter" == *"\"$GH_FAIL_RULESET_LOOKUP\""* ]]; then
+      echo "gh stub: HTTP 502" >&2
+      exit 1
+    fi
+    reply "$(cat "$state/rulesets")"
+    ;;
+  "GET repos/"*/rules/branches/*)
+    rules=$(jq '[.[] | select(.name == "release-verify" and .enforcement == "active") | .rules[]]' "$state/rulesets")
+    if [ -n "${GH_INACTIVE_RULES:-}" ]; then rules='[]'; fi
+    reply "$rules"
+    ;;
+  "GET repos/"*/git/matching-refs/*)
+    reply "$(jq -R --arg prefix "refs/${path#*matching-refs/}" 'split(" ") | select(.[0] | startswith($prefix))
+      | {ref: .[0], object: {sha: .[1]}}' "$state/refs" | jq -s .)"
+    ;;
+  "DELETE repos/"*/git/refs/*)
+    if [ "${GH_DELETE_422:-}" != kept ]; then
+      grep -v "^refs/${path#*git/refs/} " "$state/refs" >"$state/refs.new" || true
+      mv "$state/refs.new" "$state/refs"
+    fi
+    if [ -n "${GH_DELETE_422:-}" ]; then
+      echo "gh: Reference does not exist (HTTP 422)" >&2
+      exit 1
+    fi
+    ;;
+  "GET repos/"*/environments)
+    if [ -n "${GH_FAIL_ENV_LOOKUP:-}" ]; then
+      echo "gh stub: HTTP 502" >&2
+      exit 1
+    fi
+    reply "$(names "$state/environments" |
+      jq '{environments: map(. + {deployment_branch_policy: {custom_branch_policies: true}, protection_rules: []})}')"
+    ;;
+  "PUT repos/"*/environments/*) echo "${path##*/}" >>"$state/environments" ;;
+  "GET repos/"*/deployment-branch-policies)
+    env=${path%/deployment-branch-policies}
+    reply "$(jq -R --arg env "${env##*/}" 'split(" ") | select(.[0] == $env) | {type: .[1], name: .[2]}' "$state/policies" |
+      jq -s '{branch_policies: .}')"
+    ;;
+  "POST repos/"*/deployment-branch-policies)
+    env=${path%/deployment-branch-policies}
+    printf '%s %s\n' "${env##*/}" "$(jq -r '"\(.type) \(.name)"' <<<"$body")" >>"$state/policies"
+    ;;
+  "GET repos/"*/labels) reply "$(names "$state/labels")" ;;
+  "POST repos/"*/labels) jq -r .name <<<"$body" >>"$state/labels" ;;
+  "GET repos/"*/actions/variables) reply '{"variables": []}' ;;
+  "GET repos/"*/actions/organization-variables)
+    reply "$(jq -n --arg login "${GH_PR_BOT_LOGIN-release-pr-bot[bot]}" \
+      '{variables: (if $login == "" then [] else [{name: "RELEASE_APP_BOT_LOGIN", value: $login}] end)}')"
+    ;;
+  "GET apps/release-pr-bot") reply '{"id": 999}' ;;
+  "GET repos/"*/commits/*/pulls)
+    reply "$(names "$state/pr-labels" |
+      jq '[{number: 7, merged_at: "2027-01-01T00:00:00Z", merge_commit_sha: "abc", labels: .}]')"
+    ;;
+  "GET repos/"*)
+    if [ "$filter" = .default_branch ]; then echo main; else echo "${path#repos/}"; fi
+    ;;
 esac

@@ -162,10 +162,15 @@ find no `merge_group` run. A Rust repository without `rust_binary` is a library
 (`publish = false`) and keeps the release-please release: cargo-dist releases
 binaries, so the ci-workflows flow does not apply to it.
 
+Releasing takes a second GitHub App, whose key only the `release-app`
+environment holds. It is the one bypass actor of the rulesets. The release-PR
+App's key is an organization secret that every branch can read, and an
+environment copy does not narrow it.
+
 The maintainer sets up, in this order: the `release-verify/v*` branch ruleset,
 the `release` and `release-app` environments, the two `v*` tag rulesets and their
 pin, then the secrets and `keys/release.pub`.
-`env RELEASE_APP_ID=<id> bash scripts/setup-repo.sh` does the GitHub settings
+`env RELEASE_ENV_APP_ID=<id> bash scripts/setup-repo.sh` does the GitHub settings
 in that order. The rendered `docs/releasing.md` has the full steps.
 
 ### Test tiers

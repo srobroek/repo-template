@@ -3,7 +3,7 @@
 ---
 # release.yml's publish job, in order: sign every release asset with minisign
 # (the release environment's key, verified against keys/release.pub), then create
-# the tag with the release App. The tag job requires the pins that
+# the tag with the release-app environment's App. The tag job requires the pins that
 # scripts/setup-repo.sh writes. The crate has publish = false, so nothing goes to
 # crates.io.
 name: release-publish

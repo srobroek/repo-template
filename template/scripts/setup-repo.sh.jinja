@@ -346,18 +346,36 @@ cla() {
 # with write access could push such a branch with edited workflows and run them
 # with the signing key.
 #
-# RELEASE_APP_ID is the release App's numeric id, the only bypass actor:
-#   gh api apps/APP-SLUG --jq .id
-RELEASE_APP_ID=${RELEASE_APP_ID:-}
+# RELEASE_ENV_APP_ID is the numeric id of the App whose key only the release-app
+# environment holds, the one bypass actor:  gh api apps/APP-SLUG --jq .id
+# It is never the release-PR App (release-please): that App's key is an
+# organization secret, which every workflow on every branch can read. A copy in an
+# environment does not narrow it, so as a bypass actor it would protect nothing.
+RELEASE_ENV_APP_ID=${RELEASE_ENV_APP_ID:-}
 
 # ruleset_id NAME TARGET: the id of this repository's own ruleset, or nothing.
 ruleset_id() {
   local ids=""
   if [ "$DRY_RUN" != true ]; then
+    # errexit is off inside $(...): return the failure, so that a failed lookup
+    # never reads as "no such ruleset".
     ids=$(gh api --paginate "repos/$REPO/rulesets?includes_parents=false" \
-      --jq ".[] | select(.name == \"$1\" and .target == \"$2\" and .source_type == \"Repository\") | .id")
+      --jq ".[] | select(.name == \"$1\" and .target == \"$2\" and .source_type == \"Repository\") | .id") || return 1
   fi
   printf '%s' "${ids%%$'\n'*}"
+}
+
+# release_pr_app_id: the numeric id of the release-PR App, from the bot login that
+# release-please.yml uses; nothing when no variable names it.
+release_pr_app_id() {
+  local scope login=""
+  for scope in variables organization-variables; do
+    login=$(gh api --paginate "repos/$REPO/actions/$scope" \
+      --jq '.variables[] | select(.name == "RELEASE_APP_BOT_LOGIN") | .value') || return 1
+    if [ -n "$login" ]; then break; fi
+  done
+  [[ "$login" =~ ^[A-Za-z0-9-]+\[bot\]$ ]] || return 0
+  gh api "apps/${login%\[bot\]}" --jq .id
 }
 
 # ref_ruleset NAME TARGET REF RULES BYPASS: one ruleset body.
@@ -376,10 +394,10 @@ EOF2
 
 release_branch_ruleset() {
   local id body
-  say "Ruleset 'release-verify': only the release App creates, moves or deletes release-verify/v*"
+  say "Ruleset 'release-verify': only the release-app environment's App creates, moves or deletes release-verify/v*"
   body=$(ref_ruleset release-verify branch 'refs/heads/release-verify/v*' \
     '{ "type": "creation" }, { "type": "update" }, { "type": "deletion" }, { "type": "non_fast_forward" }' \
-    "{ \"actor_id\": $RELEASE_APP_ID, \"actor_type\": \"Integration\", \"bypass_mode\": \"always\" }")
+    "{ \"actor_id\": $RELEASE_ENV_APP_ID, \"actor_type\": \"Integration\", \"bypass_mode\": \"always\" }")
   id=$(ruleset_id release-verify branch)
   if [ -n "$id" ]; then
     api PUT "repos/$REPO/rulesets/$id" "$body"
@@ -398,7 +416,9 @@ release_branch_ruleset() {
   if [ -n "$refs" ]; then
     echo "branches exist under release-verify/; no environment was changed:" >&2
     printf '%s\n' "$refs" >&2
-    echo "delete them (ci-workflows docs/cargo-dist.md, setup step 3), then run this again" >&2
+    echo "A release may be running or have failed: let it finish, or rerun its release.yml run, which deletes the branch." >&2
+    echo "Delete a ref yourself only once you have verified it is stale, with a token of the release-app App," >&2
+    echo "while the release-verify ruleset stays active. Then run this again." >&2
     exit 1
   fi
 }
@@ -429,26 +449,50 @@ release_environment() {
   esac
   if [ "$DRY_RUN" != true ]; then
     admitted=$(gh api --paginate "repos/$REPO/environments/$env/deployment-branch-policies" \
-      --jq '.branch_policies[] | select(.type != "tag") | .name')
+      --jq '.branch_policies[] | "\(.type) \(.name)"')
+  fi
+  # Every policy, branch or tag, must be one of the BRANCH arguments.
+  local policy extra=""
+  while IFS= read -r policy; do
+    if [ -n "$policy" ] && ! grep -qxF -- "$policy" < <(printf 'branch %s\n' "$@"); then
+      extra="$extra
+  $policy"
+    fi
+  done <<<"$admitted"
+  if [ -n "$extra" ]; then
+    echo "environment $env admits deployments that this setup does not allow:$extra" >&2
+    echo "Those refs can read its secrets. Remove the policies in Settings, Environments (this script deletes" >&2
+    echo "nothing), then run this again. Set no release secret until it passes." >&2
+    exit 1
   fi
   for branch in "$@"; do
-    if ! grep -qxF -- "$branch" <<<"$admitted"; then
+    if ! grep -qxF -- "branch $branch" <<<"$admitted"; then
       api POST "repos/$REPO/environments/$env/deployment-branch-policies" \
         "{ \"name\": \"$branch\", \"type\": \"branch\" }"
     fi
   done
-  while IFS= read -r branch; do
-    if [ -n "$branch" ] && ! grep -qxF -- "$branch" < <(printf '%s\n' "$@"); then
-      warn "environment $env also admits '$branch'; remove it unless you added it on purpose"
-    fi
-  done <<<"$admitted"
+}
+
+release_label() {
+  local found=""
+  say "Label 'autorelease: tagged': release-after.yml puts it on the released pull request"
+  if [ "$DRY_RUN" != true ]; then
+    found=$(gh api --paginate "repos/$REPO/labels" \
+      --jq '.[] | select(.name | ascii_downcase == "autorelease: tagged") | .name')
+  fi
+  if [ -n "$found" ]; then
+    note "already exists"
+  else
+    api POST "repos/$REPO/labels" \
+      '{ "name": "autorelease: tagged", "color": "ededed", "description": "release-please: this release is published" }'
+  fi
 }
 
 release_tag_rulesets() {
   local id body
-  say "Ruleset 'release-tag-creation': only the release App creates a v* tag"
+  say "Ruleset 'release-tag-creation': only the release-app environment's App creates a v* tag"
   body=$(ref_ruleset release-tag-creation tag 'refs/tags/v*' '{ "type": "creation" }' \
-    "{ \"actor_id\": $RELEASE_APP_ID, \"actor_type\": \"Integration\", \"bypass_mode\": \"always\" }")
+    "{ \"actor_id\": $RELEASE_ENV_APP_ID, \"actor_type\": \"Integration\", \"bypass_mode\": \"always\" }")
   id=$(ruleset_id release-tag-creation tag)
   if [ -n "$id" ]; then
     api PUT "repos/$REPO/rulesets/$id" "$body"
@@ -458,7 +502,8 @@ release_tag_rulesets() {
 
   say "Ruleset 'release-tag-immutable': nobody moves or deletes a v* tag"
   # Never updated once it exists: an edit changes updated_at, which the pin records.
-  if [ -n "$(ruleset_id release-tag-immutable tag)" ]; then
+  id=$(ruleset_id release-tag-immutable tag)
+  if [ -n "$id" ]; then
     note "already exists"
   else
     api POST "repos/$REPO/rulesets" "$(ref_ruleset release-tag-immutable tag 'refs/tags/v*' \
@@ -495,22 +540,39 @@ release_flow() {
     note "no rulesets, so release-verify/v* cannot be protected: do not release from this repository"
     return 0
   fi
-  if [ "$DRY_RUN" = true ]; then RELEASE_APP_ID=${RELEASE_APP_ID:-APP_ID}; fi
-  if [ "$DRY_RUN" != true ] && ! [[ "$RELEASE_APP_ID" =~ ^[0-9]+$ ]]; then
-    echo "the cargo-dist release setup needs the release App's numeric id; nothing of it was changed." >&2
-    echo "  env RELEASE_APP_ID=\$(gh api apps/APP-SLUG --jq .id) bash scripts/setup-repo.sh" >&2
-    exit 1
+  local default_branch=main pr_app=""
+  if [ "$DRY_RUN" = true ]; then
+    RELEASE_ENV_APP_ID=${RELEASE_ENV_APP_ID:-APP_ID}
+  else
+    if ! [[ "$RELEASE_ENV_APP_ID" =~ ^[1-9][0-9]*$ ]]; then
+      echo "the cargo-dist release setup needs the numeric id of the release-app environment's App; nothing of it was changed." >&2
+      echo "  env RELEASE_ENV_APP_ID=\$(gh api apps/APP-SLUG --jq .id) bash scripts/setup-repo.sh" >&2
+      exit 1
+    fi
+    pr_app=$(release_pr_app_id)
+    if ! [[ "$pr_app" =~ ^[0-9]+$ ]]; then
+      echo "cannot tell which App opens release pull requests; nothing of the release setup was changed." >&2
+      echo "Set the RELEASE_APP_BOT_LOGIN variable (organization or repository), then run this again." >&2
+      exit 1
+    fi
+    if [ "$RELEASE_ENV_APP_ID" = "$pr_app" ]; then
+      echo "RELEASE_ENV_APP_ID is the release-PR App ($pr_app); nothing of the release setup was changed." >&2
+      echo "Its key is an organization secret that every branch can read, and an environment copy does not" >&2
+      echo "narrow that. Use a second App whose key only the release-app environment holds." >&2
+      exit 1
+    fi
+    default_branch=$(gh api "repos/$REPO" --jq .default_branch)
   fi
-  local default_branch=main
-  if [ "$DRY_RUN" != true ]; then default_branch=$(gh api "repos/$REPO" --jq .default_branch); fi
   release_branch_ruleset
   release_environment release 'release-verify/v*'
   # release-dispatch.yml runs in release-app on the default branch.
   release_environment release-app 'release-verify/v*' "$default_branch"
   release_tag_rulesets
+  release_label
 
   say "Release secrets: set them on the environments (a called workflow sees no other secret)"
   note "gh secret set MINISIGN_SECRET_KEY --env release --repo $REPO   # MINISIGN_PASSWORD too for an encrypted key"
+  note "in release-app, the client id and key of the App $RELEASE_ENV_APP_ID, never of the release-PR App:"
   note "gh variable set RELEASE_APP_CLIENT_ID --env release-app --repo $REPO"
   note "gh secret set RELEASE_APP_PRIVATE_KEY --env release-app --repo $REPO"
   note "commit the minisign public key as keys/release.pub"

@@ -239,6 +239,16 @@ rust_binary:
     {% elif rust_binary and require_rc %}
     A cargo-dist binary release replaces the release-candidate flow: set
     require_rc to false.
+    {% elif rust_binary and project_name | replace('-', '_') in ['abstract',
+    'alloc', 'as', 'async', 'await', 'become', 'box', 'break', 'build', 'const',
+    'continue', 'core', 'crate', 'deps', 'do', 'dyn', 'else', 'enum', 'examples',
+    'extern', 'false', 'final', 'fn', 'for', 'gen', 'if', 'impl', 'in',
+    'incremental', 'let', 'loop', 'macro', 'match', 'mod', 'move', 'mut',
+    'override', 'priv', 'proc_macro', 'pub', 'ref', 'return', 'self', 'static',
+    'std', 'struct', 'super', 'test', 'trait', 'true', 'try', 'type', 'typeof',
+    'unsafe', 'unsized', 'use', 'virtual', 'where', 'while', 'yield'] %}
+    {{ project_name }} is a Rust keyword or a name cargo reserves: a binary
+    cannot use it as its project name.
     {% endif %}
 
 beads:

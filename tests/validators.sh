@@ -50,6 +50,9 @@ render "${bin[@]}" || fail "a public organization Rust binary render failed"
 refuses "a Rust binary release in a user-owned repository" "${bin[@]}" --data owner_type=user
 refuses "a Rust binary release in a private repository" "${bin[@]}" --data visibility=private
 refuses "a Rust binary release with release candidates" "${bin[@]}" --data require_rc=true
+# main.rs names the crate, so a binary's project name must be a usable identifier.
+refuses "a Rust keyword as a binary's project name" "${bin[@]}" --data project_name=type
+render --data project_name=type --data 'languages=["rust"]' || fail "a library named after a Rust keyword failed"
 
 render --data project_name=range --data 'languages=["go"]' || fail "the Go render failed"
 grep -qx 'package rangepkg' "$scratch/r$n/greeting.go" || fail "a Go keyword became the package name"
