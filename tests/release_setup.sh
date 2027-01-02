@@ -124,11 +124,13 @@ for extra in 'release branch main' 'release tag release-verify/v*' 'release-app 
 done
 
 # ---- an existing environment whose name differs only in case ----
-new_case protected-environment-other-case
-echo 'Release reviewers' >"$state/environments"
-if setup; then bad "setup-repo.sh went on past the protected environment 'Release'"; fi
-no_release_change
-grep -qF 'environment release has protection rules' "$out" || bad "not refused for its protection: $(tail -n 3 "$out")"
+for env in Release Release-App; do
+  new_case "protected-environment-$env"
+  echo "$env reviewers" >"$state/environments"
+  if setup; then bad "setup-repo.sh went on past the protected environment '$env'"; fi
+  if grep -E '^(POST|PUT|PATCH|DELETE) ' "$log"; then bad "a setting was changed before the refusal"; fi
+  grep -qF "environment ${env,,} has protection rules" "$out" || bad "not refused for its protection: $(tail -n 3 "$out")"
+done
 
 # ---- P1-4: the released PR gets 'autorelease: tagged', and a rerun passes ----
 release_after_step() {
@@ -178,7 +180,7 @@ jq -e '.[] | select(.name == "release-verify") | .enforcement == "active"' "$sta
 # ---- a refused or failed read is never 'not there' ----
 new_case inactive-rules
 if setup GH_INACTIVE_RULES=1; then bad "setup-repo.sh went on without the rules on release-verify/"; fi
-if grep -q '/environments' "$log"; then bad "an environment call without the active ruleset"; fi
+no_release_change
 for ruleset in release-verify release-tag-creation release-tag-immutable; do
   new_case "lookup-$ruleset"
   if setup GH_FAIL_RULESET_LOOKUP="$ruleset"; then bad "setup-repo.sh succeeded after a failed lookup"; fi

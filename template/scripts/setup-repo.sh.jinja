@@ -443,31 +443,41 @@ release_branch_ruleset() {
   fi
 }
 
+# environment_state NAME: "custom" or "open" for the existing environment NAME,
+# nothing when there is none. Exits on one whose protection rules a PUT would drop.
+environment_state() {
+  local state
+  # GitHub ignores case in environment names: a PUT of 'release' updates 'Release'.
+  state=$(gh api --paginate "repos/$REPO/environments" --jq ".environments[] | select((.name | ascii_downcase) == \"$1\")
+    | if .deployment_branch_policy.custom_branch_policies == true then \"custom\"
+      elif ([.protection_rules[]? | select(.type != \"branch_policy\")] | length) > 0 then \"protected\"
+      else \"open\" end") || return 1
+  if [ "$state" = protected ]; then
+    # A PUT would drop the reviewers or the wait timer.
+    echo "environment $1 has protection rules; set its deployment branches to 'Selected branches', then run this again" >&2
+    exit 1
+  fi
+  printf '%s' "$state"
+}
+
+# release_preflight: refuse a protected release environment before the first write.
+release_preflight() {
+  if [ "$RULESETS" != true ] || [ "$DRY_RUN" = true ]; then return 0; fi
+  environment_state release >/dev/null
+  environment_state release-app >/dev/null
+}
+
 # release_environment NAME BRANCH...: create the environment if it is missing and
 # admit each BRANCH in its deployment branch policy.
 release_environment() {
   local env=$1 state="" admitted="" branch
   shift
   say "Environment '$env': deployments only from $*"
-  if [ "$DRY_RUN" != true ]; then
-    # GitHub ignores case in environment names: a PUT of 'release' updates 'Release'.
-    state=$(gh api --paginate "repos/$REPO/environments" --jq ".environments[] | select((.name | ascii_downcase) == \"$env\")
-      | if .deployment_branch_policy.custom_branch_policies == true then \"custom\"
-        elif ([.protection_rules[]? | select(.type != \"branch_policy\")] | length) > 0 then \"protected\"
-        else \"open\" end")
+  if [ "$DRY_RUN" != true ]; then state=$(environment_state "$env"); fi
+  if [ "$state" != custom ]; then
+    api PUT "repos/$REPO/environments/$env" \
+      '{ "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }'
   fi
-  case "$state" in
-    custom) ;;
-    protected)
-      # A PUT would drop the reviewers or the wait timer.
-      echo "environment $env has protection rules; set its deployment branches to 'Selected branches', then run this again" >&2
-      exit 1
-      ;;
-    *)
-      api PUT "repos/$REPO/environments/$env" \
-        '{ "deployment_branch_policy": { "protected_branches": false, "custom_branch_policies": true } }'
-      ;;
-  esac
   if [ "$DRY_RUN" != true ]; then
     admitted=$(gh api --paginate "repos/$REPO/environments/$env/deployment-branch-policies" \
       --jq '.branch_policies[] | "\(.type) \(.name)"')
@@ -604,6 +614,11 @@ release_flow() {
 {%- raw %}
 
 preflight
+{%- endraw %}
+{%- if ctx.rust_bin %}
+release_preflight
+{%- endif %}
+{%- raw %}
 merge_settings
 security_settings
 actions_settings

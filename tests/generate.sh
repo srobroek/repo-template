@@ -244,14 +244,17 @@ else
   grep -qx "POST repos/$repo/rulesets" "$scratch/gh-first.log" || fail "the first run created no ruleset"
   grep -qx "PUT repos/$repo/rulesets/42" "$scratch/gh-rerun.log" || fail "the rerun did not update the ruleset"
   if grep -qx "POST repos/$repo/rulesets" "$scratch/gh-rerun.log"; then fail "the rerun created a second ruleset"; fi
-  if grep -qx 'MERGE_QUEUE=true' scripts/setup-repo.sh; then
-    # release-dispatch.yml releases nothing when a release PR lands inside a batch.
-    batch=5
-    [ ! -f .github/workflows/release-dispatch.yml ] || batch=1
-    jq -e --argjson batch "$batch" '.[] | select(.name == "main") | .rules[] | select(.type == "merge_queue")
-      | .parameters.max_entries_to_merge == $batch' "$scratch/gh-state/rulesets" >/dev/null ||
-      fail "max_entries_to_merge of the merge queue is not $batch"
+  # The expected queue comes from the answer set, not from the script under test:
+  # GitHub offers one only on a public, organization-owned repository.
+  # release-dispatch.yml releases nothing when a release PR lands inside a batch.
+  limits='[]'
+  if grep -qx 'visibility: public' "$answers" && grep -qx 'owner_type: organization' "$answers"; then
+    limits='[5]'
+    if grep -qx 'rust_binary: true' "$answers"; then limits='[1]'; fi
   fi
+  jq -e --argjson limits "$limits" '[.[] | select(.name == "main") | .rules[] | select(.type == "merge_queue")
+    | .parameters.max_entries_to_merge] == $limits' "$scratch/gh-state/rulesets" >/dev/null ||
+    fail "max_entries_to_merge of the main ruleset's merge queues is not $limits"
 fi
 
 if [ -f dist-workspace.toml ]; then
